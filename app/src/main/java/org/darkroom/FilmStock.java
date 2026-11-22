@@ -40,7 +40,7 @@ public class FilmStock {
     // near-infrared (NIR) from its visible colour, then builds each output channel from the
     // visible R, G, B and that estimate. See FilmLook.spectralPixel and the README.
     public boolean spectral;                                       // true when any ir* key is present
-    public double irGreen = 1.8, irBlue = 1.8, irRed = 0.5;        // green lifts, sky/water blue lowers, warm lifts the NIR estimate
+    public double irGreen = 1.8, irBlue = 1.8, irRed = 0.5;        // foliage lift, clear-sky/cool suppression, warm-material lift
     public double[] irOut = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0 }; // rows R', G', B' over (R, G, B, NIR)
 
     public FilmStock(String id, String name, String description) {

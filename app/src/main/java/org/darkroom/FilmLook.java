@@ -430,26 +430,68 @@ public class FilmLook {
     }
 
     /**
-     * Infrared / full-spectrum stage. A camera JPEG holds no real infrared, so this estimates it
-     * from colour: foliage (green-dominant) reflects far more near-infrared than it does visible
-     * light, warm surfaces (skin, brick) somewhat more, and clear sky almost none (water and cold
-     * shade are darkened more gently); neutrals, purples and magentas are left alone. Each cast
-     * is measured against the pixel's own brightness. The output channels are then a mix of visible R, G, B and that
-     * estimate, which is how the filter looks (false-colour, monochrome ...) are made.
+     * Estimates a near-infrared response from visible colour. This is deliberately a material
+     * heuristic, not a claim to recover sensor data: the source JPEG contains no NIR channel.
+     *
+     * The old estimator used broad red/green/blue differences directly. That made every green cast
+     * look like foliage, overreacted to broad blue/cyan casts, and could crush dark water. The
+     * revised estimator uses soft hue gates and a luminance-aware confidence term instead:
+     *   - green-dominant and yellow-green colours raise the foliage estimate;
+     *   - red-over-green-over-blue colours give skin/brick only a restrained lift;
+     *   - blue-over-green-over-red colours darken progressively as they become brighter, which
+     *     favours open sky over dark blue objects and water;
+     *   - cyan/cold colours receive only a small residual penalty;
+     *   - neutral, purple and magenta colours remain close to their visible luminance.
+     *
+     * All gates are smooth to avoid hard posterisation at hue boundaries. The feature strength is
+     * normalised to the pixel's own luminance, so shaded foliage can still lift. Finally, the
+     * profile's positive, row-sum-one matrix mixes visible RGB with the estimated NIR response.
      * Returns packed 0xRRGGBB.
      */
     private int spectralPixel(int r, int g, int b) {
         int lum = (77 * r + 151 * g + 28 * b) >> 8;
-        int gi = g - ((r + b) >> 1), ri = r - ((g + b) >> 1);  // green and warm casts
-        int sky = (b - g < g - r) ? b - g : g - r;              // blue above green above red: clear sky
-        int cool = (g < b ? g : b) - r;                         // green and blue both above red: sky, water, cold shade
-        int k = irScale[lum]; // judge each cast against the pixel's own brightness, so shaded foliage still glows
-        int fg = gi > 0 ? gi * k >> 16 : 0, fr = ri > 0 ? ri * k >> 16 : 0;
-        int fs = sky > 0 ? sky * k >> 16 : 0, fc = cool > 0 ? cool * k >> 16 : 0;
-        int n = clamp(lum + ((irG * fg + irR * fr - irB * (fs + (fc * 51 >> 8))) >> 8));
-        int nr = (irM[0] * r + irM[1] * g + irM[2] * b + irM[3] * n) >> 8;
-        int ng = (irM[4] * r + irM[5] * g + irM[6] * b + irM[7] * n) >> 8;
-        int nb = (irM[8] * r + irM[9] * g + irM[10] * b + irM[11] * n) >> 8;
+        int scale = irScale[lum];
+
+        // Foliage: strict green dominance, plus a softer yellow-green shoulder for sunlit leaves.
+        int greenSep = Math.min(g - r, g - b);
+        int greenGate = smoothWeight((greenSep - 3) * 256 / 34);
+        int greenSignal = Math.max(0, greenSep - 3);
+        int green = ((greenSignal * scale) >> 16) * greenGate >> 8;
+
+        int yellowSep = Math.min(r - b, g - b);
+        int yellowGate = smoothWeight((g - r + 28) * 256 / 40);
+        int yellowSignal = Math.max(0, yellowSep - 16);
+        int yellow = (((yellowSignal * scale) >> 16) * yellowGate >> 8) * 112 >> 8;
+        int foliage = Math.max(green, yellow);
+
+        // Warm objects (skin, sandstone, brick) can be slightly more reflective, but less than leaves.
+        // Requiring green to remain above blue keeps pink and purple objects out of this class.
+        int warmSep = Math.min(r - g, g - b + 8);
+        int warmGate = smoothWeight((warmSep - 4) * 256 / 34);
+        int warmSignal = Math.max(0, warmSep - 4);
+        int warm = (((warmSignal * scale) >> 16) * warmGate) >> 8;
+
+        // A clear-sky hue order (B > G > R), attenuated in darker pixels to spare water and clothing.
+        int skySep = Math.min(b - g, g - r);
+        int skyGate = smoothWeight((skySep - 5) * 256 / 42);
+        int skySignal = Math.max(0, skySep - 5);
+        int sky = (((skySignal * scale) >> 16) * skyGate) >> 8;
+        int skyBrightness = smoothWeight((lum - 55) * 256 / 130);
+        sky = sky * skyBrightness >> 8;
+
+        // Cyan water and cold shade are only a secondary clue; avoid counting it again as sky.
+        int coolSep = Math.min(g - r, b - r);
+        int coolGate = smoothWeight((coolSep - 6) * 256 / 40);
+        int coolSignal = Math.max(0, coolSep - 6);
+        int cool = (((coolSignal * scale) >> 16) * coolGate) >> 8;
+        cool = cool * (256 - skyGate) >> 8;
+        int coolPenalty = Math.min(80, cool) * 38 >> 8; // at most 15% of the full sky penalty
+
+        int nir = clamp(lum + ((irG * foliage + irR * warm
+                - irB * (sky + coolPenalty)) >> 8));
+        int nr = (irM[0] * r + irM[1] * g + irM[2] * b + irM[3] * nir) >> 8;
+        int ng = (irM[4] * r + irM[5] * g + irM[6] * b + irM[7] * nir) >> 8;
+        int nb = (irM[8] * r + irM[9] * g + irM[10] * b + irM[11] * nir) >> 8;
         return clamp(nr) << 16 | clamp(ng) << 8 | clamp(nb);
     }
 

@@ -1,25 +1,30 @@
-# Deep infrared look (830-850 nm filter), estimated from colour - not true infrared.
-# Monochrome: white foliage, near-black sky and water. Needs colour source JPEGs.
+# Deep near-infrared monochrome: bright vegetation, dark sky, and controlled highlights.
 order=30
-profileRevision=1
+profileRevision=2
 name=IR 830-850 nm
-description=Deep infrared B&W: white foliage, black sky
+description=Deep infrared B&W: white foliage, dark sky
 logo=850
 accent=A9AEB3
 bw=true
 detail=35
 contrast=1.10
-highlightRolloff=30
+highlightRolloff=50
 black=0.01
 white=1.00
 sat=0
-grain=0.25
+gammaR=1.00
+gammaG=1.00
+gammaB=1.00
+grain=0.22
 grainSize=1
-halation=1.0
-halationRadius=0.05
-irGreen=1.8
-irBlue=2.4
-irRed=0.5
-irOutR=0,0,0,1
-irOutG=0,0,0,1
-irOutB=0,0,0,1
+halation=0.65
+halationRadius=0.040
+halationR=1.0
+halationG=1.0
+halationB=1.0
+irGreen=1.90
+irBlue=2.80
+irRed=0.20
+irOutR=0.00,0.00,0.00,1.00
+irOutG=0.00,0.00,0.00,1.00
+irOutB=0.00,0.00,0.00,1.00

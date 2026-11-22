@@ -35,7 +35,7 @@ final class WorkerJob {
             f.halationR, f.halationG, f.halationB };
     }
 
-    /** Infrared stage: gains for green, blue and red, then the 3x4 output matrix. */
+    /** Infrared stage: foliage, sky/cool and warm-material gains, then the 3x4 output matrix. */
     static double[] spectralValues(FilmStock f) {
         double[] a = new double[15];
         a[0] = f.irGreen; a[1] = f.irBlue; a[2] = f.irRed;

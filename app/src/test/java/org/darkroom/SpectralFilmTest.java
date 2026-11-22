@@ -84,6 +84,68 @@ public class SpectralFilmTest {
         assertTrue((out[0] & 255) > (out[1] & 255) + 80);
     }
 
+    @Test public void theFourLooksHaveDistinctFoliageAndSkyResponses() throws Exception {
+        int leaf = 0xff3c642d;       // medium green foliage
+        int sky = 0xff5a8cdc;        // clear blue sky
+        int leafLuma = luma(leaf), skyLuma = luma(sky);
+
+        FilmStock full = neutralToneCopyOf(readBuiltIn("fullspectrum"));
+        int[] fullOut = develop(full, leaf, sky);
+        assertTrue("full-spectrum should gently lift foliage", luma(fullOut[0]) > leafLuma + 15);
+        assertTrue("full-spectrum should retain a bright blue sky", luma(fullOut[1]) > skyLuma - 25);
+        assertTrue("full-spectrum foliage should retain visible green", (fullOut[0] >> 8 & 255) > (fullOut[0] & 255));
+
+        FilmStock aero = neutralToneCopyOf(readBuiltIn("ir665"));
+        int[] aeroOut = develop(aero, leaf, sky);
+        assertTrue("665 nm foliage should be golden", (aeroOut[0] >> 16 & 255) > (aeroOut[0] >> 8 & 255)
+                && (aeroOut[0] >> 8 & 255) > (aeroOut[0] & 255));
+        assertTrue("665 nm sky should stay strongly blue", (aeroOut[1] & 255) > (aeroOut[1] >> 16 & 255) * 2);
+
+        FilmStock classic = neutralToneCopyOf(readBuiltIn("ir720"));
+        int[] classicOut = develop(classic, leaf, sky);
+        int leafMax = Math.max(classicOut[0] >> 16 & 255,
+                Math.max(classicOut[0] >> 8 & 255, classicOut[0] & 255));
+        int leafMin = Math.min(classicOut[0] >> 16 & 255,
+                Math.min(classicOut[0] >> 8 & 255, classicOut[0] & 255));
+        assertTrue("720 nm foliage should approach cream/white", leafMax - leafMin < 55);
+        assertTrue("720 nm foliage should be much brighter than the source", luma(classicOut[0]) > leafLuma + 70);
+        assertTrue("720 nm sky should remain blue", (classicOut[1] & 255) > (classicOut[1] >> 16 & 255));
+        assertTrue("720 nm clear sky should be darker than its source", luma(classicOut[1]) < skyLuma - 45);
+
+        FilmStock deep = neutralToneCopyOf(readBuiltIn("ir850"));
+        int[] deepOut = develop(deep, leaf, sky);
+        for (int pixel : deepOut) {
+            assertEquals((pixel >> 16) & 255, (pixel >> 8) & 255);
+            assertEquals((pixel >> 8) & 255, pixel & 255);
+        }
+        assertTrue("850 nm foliage should strongly outshine the sky", luma(deepOut[0]) > luma(deepOut[1]) + 100);
+    }
+
+    @Test public void warmSkinAndPurpleAreNotMistakenForFoliageOrClearSky() throws Exception {
+        FilmStock stock = neutralToneCopyOf(readBuiltIn("ir720"));
+        int[] out = develop(stock, 0xff3c642d, 0xffb4826e, 0xff78285a, 0xff5a8cdc, 0xff286496);
+        assertTrue("foliage should lift more than skin", luma(out[0]) > luma(out[1]) + 30);
+        assertTrue("purple should not be crushed like clear sky", luma(out[2]) > luma(out[3]) + 10);
+        assertTrue("purple should retain usable midtone detail", luma(out[2]) > 45);
+        assertTrue("water should be treated more gently than clear sky", luma(out[4]) > luma(out[3]) + 10);
+    }
+
+    @Test public void builtInSpectralMatricesPreserveNeutralsWithoutNegativeChannelWeights() throws Exception {
+        for (String id : IR_IDS) {
+            FilmStock stock = readBuiltIn(id);
+            for (int row = 0; row < 3; row++) {
+                double sum = 0;
+                for (int column = 0; column < 4; column++) {
+                    double value = stock.irOut[row * 4 + column];
+                    assertTrue(id + " matrix coefficient", value >= 0);
+                    sum += value;
+                }
+                assertEquals(id + " matrix row " + row, 1.0, sum, 1e-9);
+            }
+            assertEquals(id + " profile revision", 2, stock.profileRevision);
+        }
+    }
+
     @Test public void workerSnapshotKeepsInfraredValues() throws Exception {
         FilmStock source = readBuiltIn("ir720");
         double[] values = WorkerJob.spectralValues(source);
