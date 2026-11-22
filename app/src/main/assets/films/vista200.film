@@ -1,6 +1,6 @@
 artwork=vista200
 order=17
-profileRevision=3
+profileRevision=4
 # Agfa Vista 200 inspired; provisional, not calibrated.
 name=Agfa Vista 200
 description=Soft warm colour, moderate grain
@@ -30,3 +30,14 @@ halationB=0.12
 mixRG=0.03
 satHigh=-0.15
 grainColor=0.4
+toneToe=0.020
+toneShoulder=0.290
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.020
+hueSatOrange=0.060
+hueSatYellow=0.060
+hueSatGreen=-0.010
+hueSatCyan=-0.010
+hueSatBlue=0.020
+hueShiftOrange=1.000
+hueShiftYellow=-1.000

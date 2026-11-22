@@ -1,6 +1,6 @@
 # Kodak ColorPlus 200 inspired: gentle warmth, natural colour and fine grain.
 order=6
-profileRevision=2
+profileRevision=4
 name=Kodak ColorPlus 200
 description=Warm, natural colour and soft highlights
 logo=CP
@@ -30,3 +30,12 @@ halationB=0.12
 mixRG=0.04
 satHigh=-0.2
 grainColor=0.4
+toneToe=0.018
+toneShoulder=0.280
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatOrange=0.070
+hueSatYellow=0.070
+hueSatGreen=0.010
+hueSatCyan=-0.030
+hueSatBlue=-0.040
+hueShiftYellow=-1.000

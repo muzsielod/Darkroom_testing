@@ -1,6 +1,6 @@
 # Kodak UltraMax 400 inspired: lively colour, warm highlights and moderate grain.
 order=5
-profileRevision=2
+profileRevision=4
 name=Kodak UltraMax 400
 description=Vivid colour, warm highlights, classic grain
 logo=UM
@@ -30,3 +30,14 @@ halationB=0.12
 mixRG=0.03
 satHigh=-0.1
 grainColor=0.5
+toneToe=0.014
+toneShoulder=0.240
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.030
+hueSatOrange=0.080
+hueSatYellow=0.090
+hueSatGreen=0.050
+hueSatCyan=-0.030
+hueSatBlue=-0.040
+hueShiftOrange=1.000
+hueShiftYellow=-1.000

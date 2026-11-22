@@ -1,6 +1,6 @@
 artwork=superia400
 order=8
-profileRevision=2
+profileRevision=4
 # Fujifilm Superia X-TRA 400 inspired; provisional, not calibrated.
 name=Fujifilm Superia X-TRA 400
 description=Vibrant colour and cool green shadows
@@ -29,3 +29,14 @@ mixBR=0.02
 mixGB=0.05
 satHigh=-0.15
 grainColor=0.5
+toneToe=0.012
+toneShoulder=0.250
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.020
+hueSatOrange=0.030
+hueSatYellow=0.020
+hueSatGreen=0.110
+hueSatCyan=0.060
+hueSatBlue=0.020
+hueShiftGreen=2.000
+hueShiftCyan=1.000

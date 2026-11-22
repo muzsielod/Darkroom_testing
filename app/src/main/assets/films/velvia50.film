@@ -1,6 +1,6 @@
 artwork=velvia50
 order=11
-profileRevision=2
+profileRevision=4
 # Fujifilm Velvia 50 inspired; provisional, not calibrated.
 name=Fujifilm Velvia 50
 description=Rich colour, deep contrast and fine grain
@@ -24,3 +24,16 @@ mixGR=-0.02
 satShadow=0.1
 satHigh=-0.05
 grainColor=0.1
+toneToe=0.000
+toneShoulder=0.030
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.060
+hueSatOrange=0.060
+hueSatYellow=0.100
+hueSatGreen=0.140
+hueSatCyan=0.090
+hueSatBlue=0.130
+hueSatPurple=0.070
+hueSatMagenta=0.060
+hueShiftYellow=-1.000
+hueShiftBlue=1.000

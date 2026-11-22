@@ -269,6 +269,11 @@ halation=0.30
 # optional (all default to neutral)
 mixRG=0.03
 satHigh=-0.2
+# optional hue-local controls (red, orange, yellow, green, cyan, blue, purple, magenta)
+hueShiftOrange=2.0
+hueSatGreen=-0.10
+toneToe=0.03
+toneShoulder=0.35
 grainColor=0.3
 halationRadius=0.035
 halationR=1.0
@@ -285,8 +290,21 @@ otherwise the `logo` badge is shown.
 
 Optional colour keys: `mixRG`, `mixRB`, `mixGR`, `mixGB`, `mixBR` and `mixBG` mix a share of the second channel into the first (for example `mixRG=0.03` adds green into red for yellower greens; use small
 values, rows keep their total). `satShadow` and `satHigh` (-1 to 1) change saturation in shadows and
-highlights. `grainFloor` (0-1, default 0.125) is how much grain remains in shadows and highlights, and
-`grainColor` (0-1) blends mono grain into independent per-channel grain. `halationRadius` (share of
+highlights. The optional `hueShiftRed` through `hueShiftMagenta` properties rotate each hue family
+by -30 to +30 degrees; `hueSatRed` through `hueSatMagenta` change saturation for the same eight
+families by -0.5 to +0.5 (for example, `hueSatGreen=-0.10` gently mutes greens without muting skin).
+The controls interpolate around the hue wheel, leave neutral pixels unchanged, and default to zero
+so older custom profiles retain their previous rendering. `toneToe` (-0.12 to +0.12) adjusts the
+shadow toe (positive lifts it; negative deepens it) and `toneShoulder` (0 to 0.8) gently compresses
+highlights above the shoulder start. These are creative profile controls, not calibrated measurements
+of a specific emulsion. `grainFloor` (0-1, default 0.125) is how much grain remains in shadows and highlights, and
+`grainColor` (0-1) blends shared grain structure into independently placed fine grain in the red and
+blue dye layers. `grainSize` scales the grain structure: 1 means a 4-pixel medium cell at a 3 MP working
+size (long side about 1732 px); the cell scales with image dimensions, so full- and half-resolution
+exports retain the same grain size relative to the photograph. The grain engine combines fine,
+medium and coarser deterministic stochastic fields, applies the perturbation in linear-light exposure
+space, then converts back to sRGB. Grain remains deterministic and continuous across processing strips.
+`halationRadius` (share of
 image width, 0.005-0.08), `halationR`, `halationG` and `halationB` (0-1) set the glow size and colour.
 Films with `halation=0` (including the B&W stocks, Vista, Kodachrome, Velvia, Provia and Ektar) skip the halation pass
 entirely, which makes them develop faster. Bump `profileRevision` when changing a profile so saved

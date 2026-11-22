@@ -1,6 +1,6 @@
 artwork=kodachrome64
 order=15
-profileRevision=2
+profileRevision=4
 # Kodachrome 64 inspired; provisional, not calibrated.
 name=Kodak Kodachrome 64
 description=Warm colour, rich contrast and fine grain
@@ -25,3 +25,15 @@ mixRG=-0.02
 mixGR=0.03
 satHigh=-0.15
 grainColor=0.1
+toneToe=0.004
+toneShoulder=0.100
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.050
+hueSatOrange=0.080
+hueSatYellow=0.040
+hueSatGreen=0.050
+hueSatCyan=0.010
+hueSatBlue=0.030
+hueSatMagenta=0.020
+hueShiftOrange=-1.000
+hueShiftYellow=-1.000

@@ -7,7 +7,9 @@ package org.darkroom;
  * The pixel maths of the film look. Pure Java (no Android classes) and strip-based, so it
  * works on a few rows at a time. Per pixel: colour-noise removal (chroma only, luminance and
  * detail untouched) -> optional infrared / full-spectrum stage -> stock colour ->
- * detail/sharpness -> highlight/shadow tone -> halation glow -> grain.
+ * detail/sharpness -> highlight/shadow tone -> halation glow -> density-aware grain.
+ * Grain combines fine noise with two correlated scales, then perturbs linear-light exposure
+ * before converting back to sRGB. Its spatial scale is relative to image dimensions.
  *
  * Colour denoise: chroma is averaged to half resolution, then filtered with a two-pass joint
  * bilateral filter guided by luminance and chroma difference (so real edges are kept), and put
@@ -17,11 +19,17 @@ package org.darkroom;
 public class FilmLook {
     private final int[] lutR = new int[256], lutG = new int[256], lutB = new int[256];
     private final boolean bw;
-    private final int sat, grainAmt, gsize, seed, imgW, imgH, glowAmt, rh;
-    private final int grainCell, grainGridWidth;
-    private final int[] grainCellX, grainWeightX, grainWeights;
+    private final int sat, grainAmt, seed, imgW, imgH, glowAmt, rh;
+    private final GrainField grainMedium, grainCoarse;
     private final int[] grainTone = new int[256];
+    private static final int GRAIN_GAIN_CENTER = 80; // covers the three-scale blend at maximum slider strength
+    private static final int[] GRAIN_GAIN = makeGrainGainTable();
+    private static final int[] SRGB_TO_LINEAR = makeSrgbToLinearTable();
+    private static final int[] LINEAR_TO_SRGB = makeLinearToSrgbTable();
     private final int[] satTab = new int[256];
+    private final int[] hueShiftTable = new int[1536];
+    private final int[] hueSatTable = new int[1536];
+    private final boolean hueResponse;
     private final int mrr, mrg, mrb, mgr, mgg, mgb, mbr, mbg, mbb;
     private final boolean mixing;
     private final boolean spectral;      // optional infrared / full-spectrum stage
@@ -33,8 +41,6 @@ public class FilmLook {
     private final int[] spat, wl, wc;
     private short[] lumH, cbH, crH, cbT, crT, cbF, crF;
     private final int[] xa, xb, xw;
-    private int[] grainLattice0, grainLattice1;
-    private int grainLatticeY = Integer.MIN_VALUE;
     private int[] glow, lumBuf;
     private int gw, gh;
     private int[] gx1, gx2, gwx; // per-column glow sampling tables
@@ -62,31 +68,21 @@ public class FilmLook {
         }
         this.highlightTone = s.highlightTone;
         this.shadowTone = s.shadowTone;
-        this.grainAmt = s.grain * 48 / 100;
-        this.gsize = Math.max(1, st.grainSize);
-        int longSide = Math.max(1, Math.max(imgW, imgH));
-        long cellSize = (4L * this.gsize * 1732 + longSide / 2) / longSide;
-        this.grainCell = (int) Math.max(2L, Math.min(12L, cellSize));
-        this.grainGridWidth = (imgW + grainCell - 1) / grainCell + 1;
+        this.grainAmt = s.grain * 56 / 100; // recalibrated for the normalized three-scale noise blend
         if (grainAmt > 0) {
-            grainWeights = new int[grainCell];
-            for (int i = 0; i < grainCell; i++) {
-                grainWeights[i] = smoothWeight(i * 256 / grainCell);
-            }
-            grainCellX = new int[imgW];
-            grainWeightX = new int[imgW];
-            for (int x = 0; x < imgW; x++) {
-                grainCellX[x] = x / grainCell;
-                grainWeightX[x] = grainWeights[x % grainCell];
-            }
+            int mediumCell = grainCellForSize(imgW, imgH, st.grainSize);
+            int coarseCell = Math.min(192, Math.max(mediumCell + 1,
+                (mediumCell * 5 + 1) / 2));
+            this.grainMedium = new GrainField(imgW, mediumCell, seed ^ 0x6d2b79f5);
+            this.grainCoarse = new GrainField(imgW, coarseCell, seed ^ 0x1b873593);
         } else {
-            grainWeights = null;
-            grainCellX = null;
-            grainWeightX = null;
+            this.grainMedium = null;
+            this.grainCoarse = null;
         }
         prepareGrainTone(st);
         this.grainColour = (int) Math.round(256 * st.grainColor);
         prepareSaturationTable(st, s);
+        this.hueResponse = prepareHueResponse(st);
         this.mrg = (int) Math.round(256 * st.mixRG); this.mrb = (int) Math.round(256 * st.mixRB);
         this.mgr = (int) Math.round(256 * st.mixGR); this.mgb = (int) Math.round(256 * st.mixGB);
         this.mbr = (int) Math.round(256 * st.mixBR); this.mbg = (int) Math.round(256 * st.mixBG);
@@ -135,6 +131,74 @@ public class FilmLook {
         }
     }
 
+    /**
+     * Build smooth, circular lookup tables for the profile's optional eight-band hue response.
+     * The profile values are deliberately small: shifts are degrees and saturation values are
+     * relative changes (0.10 means +10%). Missing profile keys are exactly neutral.
+     */
+    private boolean prepareHueResponse(FilmStock stock) {
+        boolean active = false;
+        for (int i = 0; i < 8; i++)
+            if (stock.hueShift[i] != 0 || stock.hueSat[i] != 0) active = true;
+        if (!active || stock.bw) return false;
+        for (int h = 0; h < 1536; h++) {
+            // Eight control points spaced evenly around the 0..360 degree hue wheel.
+            int position = h * 8 * 256 / 1536;
+            int index = position >> 8;
+            int fraction = position & 255;
+            int next = (index + 1) & 7;
+            double shift = stock.hueShift[index]
+                + (stock.hueShift[next] - stock.hueShift[index]) * (fraction / 256.0);
+            double sat = stock.hueSat[index]
+                + (stock.hueSat[next] - stock.hueSat[index]) * (fraction / 256.0);
+            hueShiftTable[h] = (int) Math.round(shift * (1536.0 / 360.0));
+            hueSatTable[h] = (int) Math.round(256.0 * (1.0 + sat));
+        }
+        return true;
+    }
+
+    /**
+     * Apply the profile's hue-local response in HSV while retaining the original value channel.
+     * It is a light-weight, deterministic approximation intended for embedded CPUs; it avoids
+     * global saturation shifts and leaves neutral pixels untouched.
+     */
+    static int applyHueResponse(int r, int g, int b, int[] shiftTable, int[] satTable) {
+        int max = Math.max(r, Math.max(g, b));
+        int min = Math.min(r, Math.min(g, b));
+        int delta = max - min;
+        if (delta < 3 || max == 0) return (r << 16) | (g << 8) | b;
+
+        int hue;
+        if (max == r) {
+            hue = ((g - b) * 256) / delta;
+            if (hue < 0) hue += 1536;
+        } else if (max == g) {
+            hue = 512 + ((b - r) * 256) / delta;
+        } else {
+            hue = 1024 + ((r - g) * 256) / delta;
+        }
+        hue %= 1536;
+        if (hue < 0) hue += 1536;
+        int adjustedHue = (hue + shiftTable[hue]) % 1536;
+        if (adjustedHue < 0) adjustedHue += 1536;
+        int adjustedDelta = (delta * satTable[hue] + 128) >> 8;
+        adjustedDelta = Math.max(0, Math.min(max, adjustedDelta));
+        int low = max - adjustedDelta;
+        int sector = adjustedHue >> 8;
+        int part = adjustedHue & 255;
+        int rising = (adjustedDelta * ((sector & 1) == 0 ? part : 256 - part) + 128) >> 8;
+        int rr, gg, bb;
+        switch (sector) {
+            case 0: rr = max; gg = low + rising; bb = low; break;
+            case 1: rr = low + rising; gg = max; bb = low; break;
+            case 2: rr = low; gg = max; bb = low + rising; break;
+            case 3: rr = low; gg = low + rising; bb = max; break;
+            case 4: rr = low + rising; gg = low; bb = max; break;
+            default: rr = max; gg = low; bb = low + rising; break;
+        }
+        return (rr << 16) | (gg << 8) | bb;
+    }
+
     private void prepareColorTables(FilmStock stock, DevelopSettings settings) {
         double[] gamma = { stock.gammaR, stock.gammaG, stock.gammaB };
         double[] shadow = { stock.shadowR, stock.shadowG, stock.shadowB };
@@ -150,6 +214,18 @@ public class FilmLook {
                 }
                 t = Math.max(0, Math.min(1, t));
                 t = stock.black + t * (stock.white - stock.black);
+                // Negative stocks generally have a gentler toe and shoulder. Reversal stocks
+                // can use less of either; zero keeps legacy/custom profiles unchanged.
+                if (stock.toneToe != 0) {
+                    double toePosition = Math.max(0.0, Math.min(1.0, 1.0 - t / 0.42));
+                    double toeWeight = toePosition * toePosition * (3.0 - 2.0 * toePosition);
+                    t += stock.toneToe * toeWeight;
+                }
+                if (stock.toneShoulder > 0 && t > 0.62) {
+                    double bright = t - 0.62;
+                    t -= stock.toneShoulder * bright * bright * 1.15;
+                }
+                t = Math.max(0, Math.min(1, t));
                 double v = Math.pow(t, gamma[c]) + shadow[c] * (1 - t) + highlight[c] * t;
                 luts[c][i] = (int) (Math.max(0, Math.min(1, v)) * 255 + 0.5);
             }
@@ -272,33 +348,119 @@ public class FilmLook {
         return h ^ (h >>> 16);
     }
 
-    private void prepareGrainLattice(int y) {
-        int row = y / grainCell;
-        if (grainLattice0 == null) {
-            grainLattice0 = new int[grainGridWidth];
-            grainLattice1 = new int[grainGridWidth];
-        }
-        if (row == grainLatticeY) return;
-        if (row == grainLatticeY + 1) {
-            int[] previous = grainLattice0;
-            grainLattice0 = grainLattice1;
-            grainLattice1 = previous;
-            fillGrainLatticeRow(row + 1, grainLattice1);
-        } else {
-            fillGrainLatticeRow(row, grainLattice0);
-            fillGrainLatticeRow(row + 1, grainLattice1);
-        }
-        grainLatticeY = row;
-    }
-
-    private void fillGrainLatticeRow(int y, int[] row) {
-        for (int x = 0; x < row.length; x++) {
-            row[x] = noise(x, y, seed);
-        }
-    }
-
     private static int noise(int x, int y, int seed) {
+        // The sum of two independent uniform samples gives a soft triangular distribution.
         return (hash(x, y, seed) & 255) + (hash(x + 977, y + 313, seed) & 255) - 255;
+    }
+
+    /**
+     * grainSize is defined at a 3 MP working size (long side about 1732 px). Scale the
+     * spatial cell with the decoded output dimensions so full- and half-resolution exports
+     * retain the same grain size relative to the photograph.
+     */
+    static int grainCellForSize(int width, int height, int grainSize) {
+        int longSide = Math.max(1, Math.max(width, height));
+        long size = Math.max(1, grainSize);
+        long scaled = (4L * size * longSide + 866L) / 1732L;
+        return (int) Math.max(2L, Math.min(96L, scaled));
+    }
+
+    /** A deterministic, cached 2-D value-noise layer. Rows are keyed by absolute image y. */
+    private static final class GrainField {
+        final int cell;
+        final int seed;
+        final int[] cellX;
+        final int[] weightX;
+        final int[] weights;
+        int[] row0;
+        int[] row1;
+        int latticeY = Integer.MIN_VALUE;
+
+        GrainField(int width, int cell, int seed) {
+            this.cell = cell;
+            this.seed = seed;
+            int gridWidth = (width + cell - 1) / cell + 1;
+            this.cellX = new int[width];
+            this.weightX = new int[width];
+            this.weights = new int[cell];
+            this.row0 = new int[gridWidth];
+            this.row1 = new int[gridWidth];
+            for (int i = 0; i < cell; i++) weights[i] = smoothWeight(i * 256 / cell);
+            for (int x = 0; x < width; x++) {
+                cellX[x] = x / cell;
+                weightX[x] = weights[x % cell];
+            }
+        }
+
+        void prepareRow(int y) {
+            int row = y / cell;
+            if (row == latticeY) return;
+            if (row == latticeY + 1) {
+                int[] previous = row0;
+                row0 = row1;
+                row1 = previous;
+                fill(row + 1, row1);
+            } else {
+                fill(row, row0);
+                fill(row + 1, row1);
+            }
+            latticeY = row;
+        }
+
+        private void fill(int y, int[] row) {
+            for (int x = 0; x < row.length; x++) row[x] = noise(x, y, seed);
+        }
+
+        int sample(int x, int y) {
+            int cx = cellX[x];
+            int wy = weights[y % cell];
+            return lerp(row0[cx], row0[cx + 1], row1[cx], row1[cx + 1], weightX[x], wy);
+        }
+    }
+
+    private static int[] makeGrainGainTable() {
+        int[] table = new int[GRAIN_GAIN_CENTER * 2 + 1];
+        for (int delta = -GRAIN_GAIN_CENTER; delta <= GRAIN_GAIN_CENTER; delta++) {
+            // A code-value-equivalent exposure perturbation, expressed in stops. At middle
+            // grey, 48 code values are approximately one stop in sRGB.
+            table[delta + GRAIN_GAIN_CENTER] = (int) Math.round(256.0 * Math.pow(2.0, delta / 48.0));
+        }
+        return table;
+    }
+
+    private static int[] makeSrgbToLinearTable() {
+        int[] table = new int[256];
+        for (int i = 0; i < table.length; i++) {
+            double s = i / 255.0;
+            double linear = s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            table[i] = (int) Math.round(linear * 65535.0);
+        }
+        return table;
+    }
+
+    private static int[] makeLinearToSrgbTable() {
+        int[] table = new int[4097];
+        for (int i = 0; i < table.length; i++) {
+            double linear = i / 4096.0;
+            double s = linear <= 0.0031308 ? 12.92 * linear
+                : 1.055 * Math.pow(linear, 1.0 / 2.4) - 0.055;
+            table[i] = clamp((int) Math.round(s * 255.0));
+        }
+        return table;
+    }
+
+    private static int applyDensityGrain(int value, int gain) {
+        if (gain == 256) return value;
+        int linear = (SRGB_TO_LINEAR[value] * gain + 128) >> 8;
+        if (linear > 65535) linear = 65535;
+        int index = (linear * 4096 + 32767) / 65535;
+        return LINEAR_TO_SRGB[index];
+    }
+
+    private static int compositeGrainNoise(int fine, int medium, int coarse) {
+        // Fine emulsion texture dominates, while the correlated medium/coarse fields add
+        // irregular clumping. The 300/256 normalisation preserves the former grain strength.
+        return ((fine * 144 + medium * 76 + coarse * 36) * 300) >> 16;
     }
 
     /**
@@ -310,8 +472,10 @@ public class FilmLook {
         int[] lumIn = prepareLuminance(in, w, inRows);
         for (int j = 0; j < rows; j++) {
             int ri = j + topRows, gy = y0 + j;
-            if (grainAmt > 0) prepareGrainLattice(gy);
-            int grainWeightY = grainAmt > 0 ? grainWeights[gy % grainCell] : 0;
+            if (grainAmt > 0) {
+                grainMedium.prepareRow(gy);
+                grainCoarse.prepareRow(gy);
+            }
             int hwC = (w + 1) >> 1, hrC = (inRows + 1) >> 1;
             int ca = Math.max(0, Math.min(hrC - 1, (ri - 1) >> 1)), cb2 = Math.max(0, Math.min(hrC - 1, ((ri - 1) >> 1) + 1));
             int cwy = (ri & 1) == 0 ? 192 : 64;
@@ -362,6 +526,10 @@ public class FilmLook {
                     gb = clamp(l + (((gb - l) * sv) >> 8));
                 }
                 r = gr; g = gg; b = gb;
+                if (hueResponse) {
+                    int q = applyHueResponse(r, g, b, hueShiftTable, hueSatTable);
+                    r = q >> 16 & 255; g = q >> 8 & 255; b = q & 255;
+                }
 
                 int lum = (77 * r + 151 * g + 28 * b) >> 8;
                 if (sharpAmt > 0) {
@@ -394,22 +562,33 @@ public class FilmLook {
 
                 if (grainAmt > 0) {
                     int l = (77 * r + 151 * g + 28 * b) >> 8;
+                    int medium = grainMedium.sample(x, gy);
+                    int coarse = grainCoarse.sample(x, gy);
                     int fine = noise(x, gy, seed);
-                    int cellX = grainCellX[x];
-                    int clustered = lerp(grainLattice0[cellX], grainLattice0[cellX + 1],
-                        grainLattice1[cellX], grainLattice1[cellX + 1], grainWeightX[x], grainWeightY);
-                    int nz = (fine * 180 + clustered * 76) >> 8;
+                    int baseNoise = compositeGrainNoise(fine, medium, coarse);
                     int scale = grainAmt * grainTone[l];
-                    int delta = (nz * scale) >> 16;
+                    int delta = (baseNoise * scale) >> 16;
+                    int gain = GRAIN_GAIN[clamp(delta + GRAIN_GAIN_CENTER)];
                     if (grainColour > 0 && !bw) {
-                        int nr = (noise(x, gy, seed ^ 0x5bd1e995) * 180 + clustered * 76) >> 8;
-                        int nb = (noise(x, gy, seed ^ 0x1b873593) * 180 + clustered * 76) >> 8;
-                        int dr = (nr * scale) >> 16, db = (nb * scale) >> 16;
-                        r += (delta * (256 - grainColour) + dr * grainColour) >> 8;
-                        g += delta;
-                        b += (delta * (256 - grainColour) + db * grainColour) >> 8;
+                        // Keep the medium/coarse structure correlated between dye layers while
+                        // allowing each layer its own fine-grain placement.
+                        int redNoise = compositeGrainNoise(
+                            noise(x, gy, seed ^ 0x5bd1e995), medium, coarse);
+                        int blueNoise = compositeGrainNoise(
+                            noise(x, gy, seed ^ 0x1b873593), medium, coarse);
+                        int redDelta = (redNoise * scale) >> 16;
+                        int blueDelta = (blueNoise * scale) >> 16;
+                        redDelta = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
+                        blueDelta = (delta * (256 - grainColour) + blueDelta * grainColour) >> 8;
+                        int redGain = GRAIN_GAIN[clamp(redDelta + GRAIN_GAIN_CENTER)];
+                        int blueGain = GRAIN_GAIN[clamp(blueDelta + GRAIN_GAIN_CENTER)];
+                        r = applyDensityGrain(r, redGain);
+                        g = applyDensityGrain(g, gain);
+                        b = applyDensityGrain(b, blueGain);
                     } else {
-                        r += delta; g += delta; b += delta;
+                        r = applyDensityGrain(r, gain);
+                        g = applyDensityGrain(g, gain);
+                        b = applyDensityGrain(b, gain);
                     }
                 }
                 out[j * w + x] = 0xFF000000 | clamp(r) << 16 | clamp(g) << 8 | clamp(b);

@@ -15,6 +15,7 @@ final class WorkerJob {
         b.putString("id", f.id); b.putString("name", f.name); b.putString("description", f.description);
         b.putDoubleArray("film", filmValues(f));
         b.putDoubleArray("look", lookValues(f));
+        b.putDoubleArray("color", colorValues(f));
         if (f.spectral) b.putDoubleArray("spectral", spectralValues(f));
         b.putBoolean("bw", f.bw); b.putInt("grainSize", f.grainSize);
         b.putInt("revision", f.profileRevision);
@@ -33,6 +34,28 @@ final class WorkerJob {
         return new double[] { f.mixRG, f.mixRB, f.mixGR, f.mixGB, f.mixBR, f.mixBG,
             f.satShadow, f.satHigh, f.grainFloor, f.grainColor, f.halationRadius,
             f.halationR, f.halationG, f.halationB };
+    }
+
+    /** Per-hue colour response: eight hue shifts followed by eight saturation changes. */
+    static double[] colorValues(FilmStock f) {
+        double[] a = new double[18];
+        System.arraycopy(f.hueShift, 0, a, 0, 8);
+        System.arraycopy(f.hueSat, 0, a, 8, 8);
+        a[16] = f.toneToe;
+        a[17] = f.toneShoulder;
+        return a;
+    }
+
+    static void applyColorValues(FilmStock f, double[] a) {
+        if (a == null) return; // legacy worker snapshot: neutral per-hue response
+        if (a.length != 16 && a.length != 18)
+            throw new IllegalArgumentException("Invalid film colour snapshot");
+        System.arraycopy(a, 0, f.hueShift, 0, 8);
+        System.arraycopy(a, 8, f.hueSat, 0, 8);
+        if (a.length == 18) {
+            f.toneToe = a[16];
+            f.toneShoulder = a[17];
+        }
     }
 
     /** Infrared stage: foliage, sky/cool and warm-material gains, then the 3x4 output matrix. */
@@ -63,6 +86,7 @@ final class WorkerJob {
         double[] l = b.getDoubleArray("look");
         if (l == null || l.length != 14) throw new IllegalArgumentException("Invalid film look snapshot");
         applyLookValues(f, l);
+        applyColorValues(f, b.getDoubleArray("color"));
         f.bw=b.getBoolean("bw"); f.grainSize=b.getInt("grainSize");
         f.profileRevision=b.getInt("revision");
         double[] sp = b.getDoubleArray("spectral"); // absent for ordinary films

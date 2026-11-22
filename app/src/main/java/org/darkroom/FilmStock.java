@@ -19,6 +19,12 @@ public class FilmStock {
     public double highR, highG, highB;                             // tint added in highlights
     public double mixRG, mixRB, mixGR, mixGB, mixBR, mixBG;        // share of one channel mixed into another
     public double satShadow, satHigh;                              // saturation change in shadows/highlights (-1..1)
+    // Optional perceptual colour response, sampled around the hue wheel. Order: red, orange,
+    // yellow, green, cyan, blue, purple, magenta. Missing keys preserve legacy custom looks.
+    public final double[] hueShift = new double[8];                 // degrees, -30..30
+    public final double[] hueSat = new double[8];                  // relative saturation change, -0.5..0.5
+    public double toneToe;                                          // shadow lift/crush, -0.12..0.12
+    public double toneShoulder;                                     // highlight compression, 0..0.8
     public double grainFloor = 0.125;                              // grain left in shadows/highlights (0..1)
     public double grainColor;                                      // 0 mono grain .. 1 independent per-channel grain
     public double halationRadius = 0.033;                          // glow radius as a share of image width
@@ -26,7 +32,7 @@ public class FilmStock {
     public boolean bw;
     public boolean builtIn;
     public double grain = 0.4;       // 0..1 base strength
-    public int grainSize = 1;        // grain cell in pixels (at ~3MP working size)
+    public int grainSize = 1;        // grain scale; cell is 4 px at ~3MP working size
     public double halation = 0.3;    // 0..1 base strength
     public int highlightRolloff = 0; // 0..100; older custom films retain their existing look
     public int detail = 50;          // initial Detail slider 0..100; below 50 applies chroma noise reduction
@@ -57,6 +63,9 @@ public class FilmStock {
         s.builtIn = builtIn;
         s.order = (int) num(p, "order", 100);
         readToneAndEffects(p, s);
+        readHueResponse(p, s);
+        s.toneToe = bounded(p, "toneToe", 0, -0.12, 0.12);
+        s.toneShoulder = bounded(p, "toneShoulder", 0, 0, 0.8);
         readProfileRevisionAndRolloff(p, s);
         readDetail(p, s);
         readArtwork(p, s);
@@ -82,6 +91,27 @@ public class FilmStock {
         s.halationR = Math.max(0, Math.min(1, num(p, "halationR", s.halationR)));
         s.halationG = Math.max(0, Math.min(1, num(p, "halationG", s.halationG)));
         s.halationB = Math.max(0, Math.min(1, num(p, "halationB", s.halationB)));
+    }
+
+    private static final String[] HUE_NAMES = {
+        "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Magenta"
+    };
+
+    private static void readHueResponse(Properties p, FilmStock s) {
+        for (int i = 0; i < HUE_NAMES.length; i++) {
+            String shiftKey = "hueShift" + HUE_NAMES[i];
+            String satKey = "hueSat" + HUE_NAMES[i];
+            s.hueShift[i] = bounded(p, shiftKey, 0, -30, 30);
+            s.hueSat[i] = bounded(p, satKey, 0, -0.5, 0.5);
+        }
+    }
+
+    private static double bounded(Properties p, String key, double def, double min, double max) {
+        double value = num(p, key, def);
+        if (Double.isNaN(value) || Double.isInfinite(value) || value < min || value > max) {
+            throw new IllegalArgumentException(key + " must be between " + min + " and " + max);
+        }
+        return value;
     }
 
     private static void readProfileRevisionAndRolloff(Properties p, FilmStock s) {

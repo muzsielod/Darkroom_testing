@@ -61,11 +61,11 @@ public class FilmStockParserTest {
     }
 
     @Test public void portraitAndMotionPictureProfilesUseRevisedDefaults() throws Exception {
-        assertEquals(2, readBuiltIn("portra160").profileRevision);
-        assertEquals(3, readBuiltIn("portra400").profileRevision);
-        assertEquals(2, readBuiltIn("portra800").profileRevision);
-        assertEquals(3, readBuiltIn("pro400h").profileRevision);
-        assertEquals(3, readBuiltIn("vision250d").profileRevision);
+        assertEquals(4, readBuiltIn("portra160").profileRevision);
+        assertEquals(4, readBuiltIn("portra400").profileRevision);
+        assertEquals(4, readBuiltIn("portra800").profileRevision);
+        assertEquals(4, readBuiltIn("pro400h").profileRevision);
+        assertEquals(4, readBuiltIn("vision250d").profileRevision);
         for (String id : new String[] { "portra160", "portra400", "portra800", "pro400h", "vision250d" }) {
             FilmStock stock = readBuiltIn(id);
             assertTrue(id, DevelopSettings.forStock(stock).contrast < 50);
@@ -254,8 +254,9 @@ public class FilmStockParserTest {
     }
 
     @Test public void referenceTunedProfilesUseNewRevisionAndStayDistinct() throws Exception {
-        for (String id : new String[] { "cine800t", "cine400d", "apx100", "vista100", "vista200" })
-            assertEquals(id, 3, readBuiltIn(id).profileRevision);
+        for (String id : new String[] { "cine800t", "cine400d", "vista100", "vista200" })
+            assertEquals(id, 4, readBuiltIn(id).profileRevision);
+        assertEquals(3, readBuiltIn("apx100").profileRevision);
         int[] source = new int[256];
         java.util.Arrays.fill(source, 0xffb08050);
         assertFalse(java.util.Arrays.equals(develop(readBuiltIn("vista100"), source),

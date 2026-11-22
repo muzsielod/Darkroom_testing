@@ -1,6 +1,6 @@
 # Agfa Vista 100 inspired: soft colour, gentle warmth and fine grain.
 order=18
-profileRevision=3
+profileRevision=4
 name=Agfa Vista 100
 description=Soft colour, gentle warmth, fine grain
 logo=V
@@ -30,3 +30,13 @@ halationB=0.12
 mixRG=0.03
 satHigh=-0.15
 grainColor=0.35
+toneToe=0.025
+toneShoulder=0.320
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.010
+hueSatOrange=0.040
+hueSatYellow=0.040
+hueSatGreen=-0.030
+hueSatCyan=-0.010
+hueSatBlue=0.010
+hueShiftYellow=-1.000

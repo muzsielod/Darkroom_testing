@@ -1,6 +1,6 @@
 # Kodak Portra 800 inspired; provisional, not calibrated.
 order=4
-profileRevision=2
+profileRevision=4
 name=Kodak Portra 800
 description=Warm portraits with visible grain
 logo=P
@@ -29,3 +29,14 @@ satShadow=-0.05
 satHigh=-0.20
 grainFloor=0.16
 grainColor=0.40
+toneToe=0.028
+toneShoulder=0.340
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.020
+hueSatOrange=0.040
+hueSatYellow=-0.040
+hueSatGreen=-0.120
+hueSatCyan=-0.060
+hueSatBlue=-0.050
+hueShiftOrange=1.000
+hueShiftYellow=-1.000

@@ -1,6 +1,6 @@
 artwork=vision250d
 order=16
-profileRevision=3
+profileRevision=4
 # Kodak Vision3 250D inspired; provisional, not calibrated.
 name=Kodak Vision3 250D
 description=Soft daylight colour and gentle highlights
@@ -28,3 +28,13 @@ halationB=0.1
 mixRG=0.02
 satHigh=-0.2
 grainColor=0.3
+toneToe=0.035
+toneShoulder=0.450
+# Film-specific hue response: small local adjustments, not a global saturation shift.
+hueSatRed=0.010
+hueSatOrange=0.030
+hueSatYellow=0.020
+hueSatGreen=0.010
+hueSatCyan=-0.010
+hueSatBlue=0.020
+hueShiftOrange=0.500

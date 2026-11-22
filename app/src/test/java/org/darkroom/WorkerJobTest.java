@@ -23,6 +23,34 @@ public class WorkerJobTest {
         assertArrayEquals(look, WorkerJob.lookValues(stock), 0);
     }
 
+    @Test public void colourResponseSnapshotRoundTripsAcrossWorkerBoundary() {
+        FilmStock original = new FilmStock("colour", "Colour", "");
+        original.hueShift[1] = -2.5;
+        original.hueShift[5] = 3.0;
+        original.hueSat[3] = -0.12;
+        original.hueSat[6] = 0.08;
+        original.toneToe = 0.035;
+        original.toneShoulder = 0.42;
+        FilmStock decoded = new FilmStock("colour", "Colour", "");
+        WorkerJob.applyColorValues(decoded, WorkerJob.colorValues(original));
+        assertArrayEquals(original.hueShift, decoded.hueShift, 0);
+        assertArrayEquals(original.hueSat, decoded.hueSat, 0);
+        assertEquals(original.toneToe, decoded.toneToe, 0);
+        assertEquals(original.toneShoulder, decoded.toneShoulder, 0);
+    }
+
+    @Test public void legacyColourSnapshotDefaultsToneControls() {
+        FilmStock decoded = new FilmStock("legacy", "Legacy", "");
+        double[] legacy = new double[16];
+        legacy[1] = 2.0;
+        legacy[11] = 0.1;
+        WorkerJob.applyColorValues(decoded, legacy);
+        assertEquals(2.0, decoded.hueShift[1], 0);
+        assertEquals(0.1, decoded.hueSat[3], 0);
+        assertEquals(0, decoded.toneToe, 0);
+        assertEquals(0, decoded.toneShoulder, 0);
+    }
+
     @Test public void settingsSnapshotKeepsSliderWireOrder() {
         DevelopSettings settings = new DevelopSettings();
         for (int i = 0; i < 8; i++) settings.setSliderValue(i, 11 + i);
