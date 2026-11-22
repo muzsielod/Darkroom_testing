@@ -43,6 +43,7 @@ public class Prefs {
         s.contrast = p.getInt(prefix + "contrast", s.contrast);
         s.saturation = p.getInt(prefix + "saturation", s.saturation);
         s.highlightRolloff = p.getInt(prefix + "highlightRolloff", s.highlightRolloff);
+        s.bwFilter = Math.max(0, Math.min(5, p.getInt(prefix + "bwFilter", s.bwFilter)));
         return s;
     }
     public static void save(Context c, DevelopSettings s) {
@@ -56,7 +57,8 @@ public class Prefs {
             .putInt(prefix + "shadowTone", s.shadowTone).putInt(prefix + "grain", s.grain)
             .putInt(prefix + "detail", s.detail).putInt(prefix + "halation", s.halation)
             .putInt(prefix + "contrast", s.contrast).putInt(prefix + "saturation", s.saturation)
-            .putInt(prefix + "highlightRolloff", s.highlightRolloff).commit();
+            .putInt(prefix + "highlightRolloff", s.highlightRolloff)
+            .putInt(prefix + "bwFilter", Math.max(0, Math.min(5, s.bwFilter))).commit();
         if (!saved) throw new IllegalStateException("Could not save film settings for " + stock.id);
     }
 

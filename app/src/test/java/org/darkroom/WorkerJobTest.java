@@ -1,6 +1,8 @@
 package org.darkroom;
 
 import org.junit.Test;
+import android.os.Bundle;
+import java.io.File;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
@@ -31,6 +33,9 @@ public class WorkerJobTest {
         original.hueSat[6] = 0.08;
         original.toneToe = 0.035;
         original.toneShoulder = 0.42;
+        original.bwRedSensitivity = 0.32;
+        original.bwGreenSensitivity = 0.57;
+        original.bwBlueSensitivity = 0.11;
         FilmStock decoded = new FilmStock("colour", "Colour", "");
         WorkerJob.applyColorValues(decoded, WorkerJob.colorValues(original));
         assertArrayEquals(original.hueShift, decoded.hueShift, 0);
@@ -54,10 +59,44 @@ public class WorkerJobTest {
     @Test public void settingsSnapshotKeepsSliderWireOrder() {
         DevelopSettings settings = new DevelopSettings();
         for (int i = 0; i < 8; i++) settings.setSliderValue(i, 11 + i);
-        assertArrayEquals(new int[] { 11, 12, 13, 14, 15, 16, 17, 18 },
+        settings.setSliderValue(8, 4);
+        assertArrayEquals(new int[] { 11, 12, 13, 14, 15, 16, 17, 18, 4 },
             WorkerJob.settingsValues(settings));
         DevelopSettings decoded = new DevelopSettings();
         WorkerJob.applySettingsValues(decoded, WorkerJob.settingsValues(settings));
         assertArrayEquals(WorkerJob.settingsValues(settings), WorkerJob.settingsValues(decoded));
+        assertEquals(4, decoded.bwFilter);
+    }
+
+    @Test public void legacyEightValueSettingsSnapshotDefaultsToNeutralFilter() {
+        DevelopSettings decoded = new DevelopSettings();
+        WorkerJob.applySettingsValues(decoded, new int[] { 50, 50, 20, 50, 0, 50, 50, 0 });
+        assertEquals(0, decoded.bwFilter);
+    }
+
+    @Test public void workerJobCarriesMonochromeResponseAndFilterEndToEnd() {
+        FilmStock original = new FilmStock("hp5", "HP5", "");
+        original.bw = true;
+        original.bwRedSensitivity = 0.32;
+        original.bwGreenSensitivity = 0.57;
+        original.bwBlueSensitivity = 0.11;
+        DevelopSettings settings = new DevelopSettings();
+        settings.bwFilter = 3;
+        Bundle bundle = WorkerJob.encode(new File("in.jpg"), new File("out.jpg"), null,
+            original, settings, true, false);
+        FilmStock decoded = WorkerJob.film(bundle);
+        DevelopSettings decodedSettings = WorkerJob.settings(bundle);
+        assertArrayEquals(WorkerJob.bwValues(original), WorkerJob.bwValues(decoded), 0);
+        assertEquals(3, decodedSettings.bwFilter);
+    }
+
+    @Test public void monochromeProfileResponseSnapshotRoundTrips() {
+        FilmStock original = new FilmStock("bw", "BW", "");
+        original.bwRedSensitivity = 0.33;
+        original.bwGreenSensitivity = 0.56;
+        original.bwBlueSensitivity = 0.11;
+        FilmStock decoded = new FilmStock("bw", "BW", "");
+        WorkerJob.applyBwValues(decoded, WorkerJob.bwValues(original));
+        assertArrayEquals(WorkerJob.bwValues(original), WorkerJob.bwValues(decoded), 0);
     }
 }

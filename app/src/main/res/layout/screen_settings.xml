@@ -38,6 +38,12 @@
         <TextView android:id="@+id/l7" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
         <SeekBar android:id="@+id/s7" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <LinearLayout android:id="@+id/bw_filter_row" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:id="@+id/l8" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+            <SeekBar android:id="@+id/s8" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:max="5" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
     <ScrollView android:layout_width="0dp" android:layout_weight="1"

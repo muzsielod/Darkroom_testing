@@ -25,6 +25,9 @@ public class FilmStock {
     public final double[] hueSat = new double[8];                  // relative saturation change, -0.5..0.5
     public double toneToe;                                          // shadow lift/crush, -0.12..0.12
     public double toneShoulder;                                     // highlight compression, 0..0.8
+    // Effective panchromatic RGB sensitivity for monochrome conversion. These are relative
+    // sensor-band weights, not claims about laboratory-measured emulsion spectral curves.
+    public double bwRedSensitivity = 0.299, bwGreenSensitivity = 0.587, bwBlueSensitivity = 0.114;
     public double grainFloor = 0.125;                              // grain left in shadows/highlights (0..1)
     public double grainColor;                                      // 0 mono grain .. 1 independent per-channel grain
     public double halationRadius = 0.033;                          // glow radius as a share of image width
@@ -64,6 +67,7 @@ public class FilmStock {
         s.order = (int) num(p, "order", 100);
         readToneAndEffects(p, s);
         readHueResponse(p, s);
+        readMonochromeResponse(p, s);
         s.toneToe = bounded(p, "toneToe", 0, -0.12, 0.12);
         s.toneShoulder = bounded(p, "toneShoulder", 0, 0, 0.8);
         readProfileRevisionAndRolloff(p, s);
@@ -103,6 +107,15 @@ public class FilmStock {
             String satKey = "hueSat" + HUE_NAMES[i];
             s.hueShift[i] = bounded(p, shiftKey, 0, -30, 30);
             s.hueSat[i] = bounded(p, satKey, 0, -0.5, 0.5);
+        }
+    }
+
+    private static void readMonochromeResponse(Properties p, FilmStock s) {
+        s.bwRedSensitivity = bounded(p, "bwRed", 0.299, 0, 4);
+        s.bwGreenSensitivity = bounded(p, "bwGreen", 0.587, 0, 4);
+        s.bwBlueSensitivity = bounded(p, "bwBlue", 0.114, 0, 4);
+        if (s.bwRedSensitivity + s.bwGreenSensitivity + s.bwBlueSensitivity <= 0) {
+            throw new IllegalArgumentException("A profile needs at least one positive bwRed/bwGreen/bwBlue sensitivity");
         }
     }
 

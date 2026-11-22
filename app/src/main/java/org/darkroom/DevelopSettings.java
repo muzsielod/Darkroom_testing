@@ -3,7 +3,7 @@
  * Licensed under the GNU General Public License version 2 or later. See LICENSE. */
 package org.darkroom;
 
-/** All values 0..100. */
+/** General sliders are 0..100; bwFilter is a preset index from 0..5. */
 public class DevelopSettings {
     public int highlightTone = 50;
     public int shadowTone = 50;
@@ -13,6 +13,8 @@ public class DevelopSettings {
     public int contrast = 50;
     public int saturation = 50;
     public int highlightRolloff = 0;
+    /** 0 neutral, 1 yellow, 2 orange, 3 red, 4 green, 5 blue. */
+    public int bwFilter = 0;
 
     void setSliderValue(int index, int value) {
         switch (index) {
@@ -24,6 +26,7 @@ public class DevelopSettings {
             case 5: contrast = value; break;
             case 6: saturation = value; break;
             case 7: highlightRolloff = value; break;
+            case 8: bwFilter = Math.max(0, Math.min(5, value)); break;
             default: throw new IllegalArgumentException("Invalid settings slider: " + index);
         }
     }

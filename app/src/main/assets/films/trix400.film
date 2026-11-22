@@ -16,3 +16,11 @@ grain=0.70
 grainSize=2
 halation=0
 grainFloor=0.15
+
+# Stock-specific panchromatic response and characteristic tonal curve.
+# The values are creative RGB-band approximations, not measured emulsion data.
+bwRed=0.330
+bwGreen=0.560
+bwBlue=0.110
+toneToe=-0.015
+toneShoulder=0.21

@@ -83,6 +83,10 @@ remain monochrome. Highlight Rolloff compresses bright tones above 0 but cannot 
 clipped highlights. The full-resolution choice applies globally.
 Grain combines fine deterministic noise with softly clustered texture, follows a
 resolution-aware profile size, and is reduced toward deep shadows and bright highlights.
+Conventional black-and-white films also expose a Colour Filter adjustment: Neutral, Yellow,
+Orange, Red, Green or Blue. The filter is saved separately for each monochrome stock and
+defaults to Neutral; monochrome infrared profiles keep their spectral conversion instead. It changes how coloured scene elements translate to grey, not the colour of
+the output; B&W output remains strictly monochrome.
 
 Each film supplies initial slider values. Increasing a film's `profileRevision` resets
 that film's saved sliders to its new defaults, leaving other films unchanged.
@@ -285,8 +289,17 @@ Contrast and saturation use 1 for neutral; black and white define the tone range
 Channel gamma below 1 brightens that channel. Highlight rolloff is 0–100; older
 profiles default to 0. Grain and halation set base strengths; their initial slider
 values are the strengths multiplied by 50 and 10 respectively, rounded and clamped.
-Set `bw=true` for monochrome. An optional `artwork` can name a built-in illustration;
-otherwise the `logo` badge is shown.
+Set `bw=true` for monochrome. Optional `bwRed`, `bwGreen` and `bwBlue` values (each 0–4,
+with at least one positive) define the stock's relative panchromatic sensitivity to the
+input's red, green and blue bands. The weights are normalised internally. The B&W Colour
+Filter control multiplies these values by a filter-transmission approximation (Neutral,
+Yellow, Orange, Red, Green or Blue), then computes the weighted exposure in linear light.
+Neutral is the default and preserves a natural panchromatic rendering; yellow/orange/red
+filters progressively darken blue skies, while green brightens foliage and blue favours
+blue subjects. These are practical RGB approximations rather than measured spectral curves
+of the named emulsions. Older custom profiles without these keys retain neutral panchromatic
+weights. An optional `artwork` can name a built-in illustration; otherwise the `logo` badge
+is shown.
 
 Optional colour keys: `mixRG`, `mixRB`, `mixGR`, `mixGB`, `mixBR` and `mixBG` mix a share of the second channel into the first (for example `mixRG=0.03` adds green into red for yellower greens; use small
 values, rows keep their total). `satShadow` and `satHigh` (-1 to 1) change saturation in shadows and

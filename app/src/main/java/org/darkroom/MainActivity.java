@@ -44,12 +44,12 @@ public class MainActivity extends Activity {
     private static final int HOME = 0, SETTINGS = 1, WATCH = 2, BROWSE = 3, BUSY = 5;
     private static final int[] WATCH_CONTROLS = { R.id.minimize, R.id.change_film, R.id.view_photos, R.id.recovery, R.id.stop, R.id.exit };
     private static final int[] SETTING_CONTROLS = {
-        R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7
+        R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8
     };
     private static final int[] SETTING_ACTIONS = { R.id.start, R.id.back, R.id.fullres, R.id.date_imprint };
     private static final int[] BROWSE_ACTIONS = { R.id.next, R.id.view_photos, R.id.back };
-    private static final int[] SLIDER_IDS = { R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7 };
-    private static final int[] SLIDER_LABEL_IDS = { R.id.l0, R.id.l1, R.id.l2, R.id.l3, R.id.l4, R.id.l5, R.id.l6, R.id.l7 };
+    private static final int[] SLIDER_IDS = { R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8 };
+    private static final int[] SLIDER_LABEL_IDS = { R.id.l0, R.id.l1, R.id.l2, R.id.l3, R.id.l4, R.id.l5, R.id.l6, R.id.l7, R.id.l8 };
     private static final String[] SLIDER_NAMES = {
         "Highlight Tone (H-Tone, 50 neutral)",
         "Shadow Tone (S-Tone, 50 neutral)",
@@ -58,8 +58,10 @@ public class MainActivity extends Activity {
         "Halation (0 off)",
         "Contrast (50 neutral)",
         "Saturation (50 neutral; B&W stays B&W)",
-        "Highlight Rolloff (0 off)"
+        "Highlight Rolloff (0 off)",
+        "B&W Colour Filter"
     };
+    private static final String[] BW_FILTER_NAMES = { "Neutral", "Yellow", "Orange", "Red", "Green", "Blue" };
     private static final int WHITE = 0xFFFFFFFF, ORANGE = 0xFFFFB52E, GREEN = 0xFF66FF66;
 
     private int screen = HOME;
@@ -400,7 +402,11 @@ public class MainActivity extends Activity {
         setContentView(R.layout.screen_settings);
         ((TextView) findViewById(R.id.title)).setText(stock.name + " - options");
         int[] values = { settings.highlightTone, settings.shadowTone, settings.grain, settings.detail,
-            settings.halation, settings.contrast, settings.saturation, settings.highlightRolloff };
+            settings.halation, settings.contrast, settings.saturation, settings.highlightRolloff, settings.bwFilter };
+        boolean showBwFilter = stock.bw && !stock.spectral;
+        findViewById(R.id.bw_filter_row).setVisibility(showBwFilter ? View.VISIBLE : View.GONE);
+        findViewById(R.id.l8).setVisibility(showBwFilter ? View.VISIBLE : View.GONE);
+        findViewById(R.id.s8).setVisibility(showBwFilter ? View.VISIBLE : View.GONE);
         for (int i = 0; i < SLIDER_IDS.length; i++) bind(i, values[i]);
         bindOutputOptions();
         findViewById(R.id.settings_instructions).setFocusable(false);
@@ -452,7 +458,9 @@ public class MainActivity extends Activity {
         SeekBar bar = (SeekBar) findViewById(SLIDER_IDS[i]);
         TextView label = (TextView) findViewById(SLIDER_LABEL_IDS[i]);
         boolean focused = bar.hasFocus();
-        label.setText(SLIDER_NAMES[i] + ": " + bar.getProgress() + (focused && editing ? "   < >" : ""));
+        String value = i == 8 ? BW_FILTER_NAMES[Math.max(0, Math.min(5, bar.getProgress()))]
+            : Integer.toString(bar.getProgress());
+        label.setText(SLIDER_NAMES[i] + ": " + value + (focused && editing ? "   < >" : ""));
         label.setTextColor(focused ? (editing ? GREEN : ORANGE) : WHITE);
     }
 
@@ -461,8 +469,9 @@ public class MainActivity extends Activity {
         bar.setFocusable(true);
         bar.setFocusableInTouchMode(true);
         bar.setThumb(getResources().getDrawable(R.drawable.slider_thumb));
-        bar.setProgress(value);
-        bar.setKeyProgressIncrement(5);
+        bar.setMax(which == 8 ? 5 : 100);
+        bar.setProgress(which == 8 ? Math.max(0, Math.min(5, value)) : value);
+        bar.setKeyProgressIncrement(which == 8 ? 1 : 5);
         refreshSliderLabel(which);
         bar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             public void onFocusChange(View v, boolean focused) {

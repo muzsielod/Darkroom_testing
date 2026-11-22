@@ -18,6 +18,7 @@ final class WorkerJob {
         b.putDoubleArray("color", colorValues(f));
         if (f.spectral) b.putDoubleArray("spectral", spectralValues(f));
         b.putBoolean("bw", f.bw); b.putInt("grainSize", f.grainSize);
+        b.putDoubleArray("bwResponse", bwValues(f));
         b.putInt("revision", f.profileRevision);
         b.putIntArray("settings", settingsValues(s));
         b.putBoolean("full", full); b.putBoolean("imprint", imprint);
@@ -58,6 +59,23 @@ final class WorkerJob {
         }
     }
 
+    static double[] bwValues(FilmStock f) {
+        return new double[] { f.bwRedSensitivity, f.bwGreenSensitivity, f.bwBlueSensitivity };
+    }
+
+    static void applyBwValues(FilmStock f, double[] a) {
+        if (a == null) return; // older worker snapshots used the neutral panchromatic default
+        if (a.length != 3) throw new IllegalArgumentException("Invalid monochrome response snapshot");
+        double total = 0;
+        for (double v : a) {
+            if (Double.isNaN(v) || Double.isInfinite(v) || v < 0 || v > 4)
+                throw new IllegalArgumentException("Invalid monochrome response value");
+            total += v;
+        }
+        if (total <= 0) throw new IllegalArgumentException("Empty monochrome response");
+        f.bwRedSensitivity = a[0]; f.bwGreenSensitivity = a[1]; f.bwBlueSensitivity = a[2];
+    }
+
     /** Infrared stage: foliage, sky/cool and warm-material gains, then the 3x4 output matrix. */
     static double[] spectralValues(FilmStock f) {
         double[] a = new double[15];
@@ -74,7 +92,7 @@ final class WorkerJob {
 
     static int[] settingsValues(DevelopSettings s) {
         return new int[] { s.highlightTone, s.shadowTone, s.grain,
-            s.detail, s.halation, s.contrast, s.saturation, s.highlightRolloff };
+            s.detail, s.halation, s.contrast, s.saturation, s.highlightRolloff, s.bwFilter };
     }
 
     static FilmStock film(Bundle b) {
@@ -88,6 +106,7 @@ final class WorkerJob {
         applyLookValues(f, l);
         applyColorValues(f, b.getDoubleArray("color"));
         f.bw=b.getBoolean("bw"); f.grainSize=b.getInt("grainSize");
+        applyBwValues(f, b.getDoubleArray("bwResponse"));
         f.profileRevision=b.getInt("revision");
         double[] sp = b.getDoubleArray("spectral"); // absent for ordinary films
         if (sp != null) {
@@ -112,7 +131,7 @@ final class WorkerJob {
 
     static DevelopSettings settings(Bundle b) {
         int[] a = b.getIntArray("settings");
-        if (a == null || a.length != 8) throw new IllegalArgumentException("Invalid settings snapshot");
+        if (a == null || (a.length != 8 && a.length != 9)) throw new IllegalArgumentException("Invalid settings snapshot");
         DevelopSettings s = new DevelopSettings();
         applySettingsValues(s, a);
         return s;
@@ -121,6 +140,7 @@ final class WorkerJob {
     static void applySettingsValues(DevelopSettings s, int[] a) {
         s.highlightTone=a[0]; s.shadowTone=a[1]; s.grain=a[2]; s.detail=a[3];
         s.halation=a[4]; s.contrast=a[5]; s.saturation=a[6]; s.highlightRolloff=a[7];
+        s.bwFilter = a.length > 8 ? Math.max(0, Math.min(5, a[8])) : 0;
     }
 
     private WorkerJob() {}

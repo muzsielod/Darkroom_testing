@@ -21,11 +21,13 @@ public class FilmSettingsTest {
         assertEquals(15, settings.contrast);
         assertEquals(16, settings.saturation);
         assertEquals(17, settings.highlightRolloff);
+        settings.setSliderValue(8, 4);
+        assertEquals(4, settings.bwFilter);
     }
 
     @Test(expected = IllegalArgumentException.class)
     public void rejectsUnknownSliderIndex() {
-        new DevelopSettings().setSliderValue(8, 50);
+        new DevelopSettings().setSliderValue(9, 50);
     }
 
     @Test public void dateImprintDefaultsOffAndRespectsSavedChoice() {
@@ -251,6 +253,21 @@ public class FilmSettingsTest {
         assertEquals(20, settings.grain);
         assertEquals(3, settings.halation);
         assertEquals(1, prefs.getInt("film.gold.profileRevision", 0));
+    }
+
+    @Test public void monochromeFilterIsSavedSeparatelyPerFilm() {
+        SharedPreferences prefs = preferences();
+        FilmStock hp5 = new FilmStock("hp5", "HP5", "");
+        FilmStock trix = new FilmStock("trix", "Tri-X", "");
+        DevelopSettings hp5Settings = Prefs.settings(prefs, hp5);
+        hp5Settings.bwFilter = 3;
+        Prefs.save(prefs, hp5, hp5Settings);
+        DevelopSettings trixSettings = Prefs.settings(prefs, trix);
+        assertEquals(0, trixSettings.bwFilter);
+        trixSettings.bwFilter = 4;
+        Prefs.save(prefs, trix, trixSettings);
+        assertEquals(3, Prefs.settings(prefs, hp5).bwFilter);
+        assertEquals(4, Prefs.settings(prefs, trix).bwFilter);
     }
 
     private static SharedPreferences preferences() {

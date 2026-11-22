@@ -6,8 +6,9 @@ package org.darkroom;
 /**
  * The pixel maths of the film look. Pure Java (no Android classes) and strip-based, so it
  * works on a few rows at a time. Per pixel: colour-noise removal (chroma only, luminance and
- * detail untouched) -> optional infrared / full-spectrum stage -> stock colour ->
- * detail/sharpness -> highlight/shadow tone -> halation glow -> density-aware grain.
+ * detail untouched) -> optional infrared / full-spectrum stage -> stock-specific colour or
+ * panchromatic response -> detail/sharpness -> highlight/shadow tone -> halation glow ->
+ * density-aware grain. Monochrome colour filters are evaluated as linear-light exposure weights.
  * Grain combines fine noise with two correlated scales, then perturbs linear-light exposure
  * before converting back to sRGB. Its spatial scale is relative to image dimensions.
  *
@@ -37,6 +38,7 @@ public class FilmLook {
     private final int[] irM = new int[12]; // rows R', G', B' over (R, G, B, NIR), scaled by 256
     private final int[] irScale = new int[256]; // 255 * 65536 / (luminance + 64): colour cast relative to brightness
     private final int grainColour, glowR, glowG, glowB, glowRadius;
+    private final int bwWeightR, bwWeightG, bwWeightB;
     private final int highlightTone, shadowTone, sharpAmt;
     private final int[] spat, wl, wc;
     private short[] lumH, cbH, crH, cbT, crT, cbF, crF;
@@ -47,6 +49,8 @@ public class FilmLook {
 
     public FilmLook(FilmStock st, DevelopSettings s, int seed, int imgW, int imgH) {
         this.bw = st.bw;
+        int[] bwWeights = monochromeWeights(st, s.bwFilter);
+        this.bwWeightR = bwWeights[0]; this.bwWeightG = bwWeights[1]; this.bwWeightB = bwWeights[2];
         this.imgW = imgW; this.imgH = imgH; this.seed = seed;
         this.sat = s.saturation * 256 / 50;
         int denoise = Math.max(0, 50 - s.detail) * 2;
@@ -109,6 +113,45 @@ public class FilmLook {
         this.glowRadius = Math.max(1, (int) Math.round(st.halationRadius * 800));
         this.glowAmt = s.halation * 3000 / 100;
         prepareColorTables(st, s);
+    }
+
+    /**
+     * Six practical colour-filter approximations. Values model relative RGB-band transmission;
+     * they are multiplied by the stock response and normalised so neutral grey keeps its level.
+     */
+    private static final double[][] BW_FILTER_TRANSMISSION = {
+        { 1.00, 1.00, 1.00 }, // neutral / no filter
+        { 1.00, 0.96, 0.46 }, // yellow: gently darkens blue skies
+        { 1.00, 0.76, 0.24 }, // orange: stronger sky separation, warm subjects lift
+        { 1.00, 0.43, 0.10 }, // red: dramatic blue-sky and cyan darkening
+        { 0.52, 1.00, 0.42 }, // green: foliage lift, red/magenta darkening
+        { 0.30, 0.58, 1.00 }  // blue: brightens blue subjects, darkens warm subjects
+    };
+
+    /** Return fixed-point panchromatic weights that sum exactly to 65536. */
+    static int[] monochromeWeights(FilmStock stock, int filter) {
+        int selected = Math.max(0, Math.min(BW_FILTER_TRANSMISSION.length - 1, filter));
+        double[] transmission = BW_FILTER_TRANSMISSION[selected];
+        double r = Math.max(0, stock.bwRedSensitivity) * transmission[0];
+        double g = Math.max(0, stock.bwGreenSensitivity) * transmission[1];
+        double b = Math.max(0, stock.bwBlueSensitivity) * transmission[2];
+        double total = r + g + b;
+        if (!(total > 0)) { r = 0.299; g = 0.587; b = 0.114; total = 1.0; }
+        int wr = (int) Math.round(r * 65536.0 / total);
+        int wg = (int) Math.round(g * 65536.0 / total);
+        wr = Math.max(0, Math.min(65536, wr));
+        wg = Math.max(0, Math.min(65536 - wr, wg));
+        return new int[] { wr, wg, 65536 - wr - wg };
+    }
+
+    /** Linear-light panchromatic exposure, returned as an sRGB grey code value. */
+    static int monochromeLuma(int r, int g, int b, int wr, int wg, int wb) {
+        int linear = (int) (((long) SRGB_TO_LINEAR[r] * wr
+            + (long) SRGB_TO_LINEAR[g] * wg
+            + (long) SRGB_TO_LINEAR[b] * wb + 32768L) >> 16);
+        linear = Math.max(0, Math.min(65535, linear));
+        int index = (linear * 4096 + 32767) / 65535;
+        return LINEAR_TO_SRGB[index];
     }
 
     private void prepareGrainTone(FilmStock stock) {
@@ -292,7 +335,9 @@ public class FilmLook {
         for (int i = 0; i < hl.length; i++) {
             int p = px[i];
             if (spectral) p = spectralPixel(p >> 16 & 255, p >> 8 & 255, p & 255);
-            int l = (77 * (p >> 16 & 255) + 151 * (p >> 8 & 255) + 28 * (p & 255)) >> 8;
+            int pr = p >> 16 & 255, pg = p >> 8 & 255, pb = p & 255;
+            int l = bw ? monochromeLuma(pr, pg, pb, bwWeightR, bwWeightG, bwWeightB)
+                : (77 * pr + 151 * pg + 28 * pb) >> 8;
             hl[i] = Math.min(255, Math.max(0, l - 170) * 3);
         }
         int r = Math.max(2, Math.round(glowRadius * w / 800f));
@@ -515,8 +560,12 @@ public class FilmLook {
 
                 int gr, gg, gb;
                 if (bw) {
-                    int l = (77 * r + 151 * g + 28 * b) >> 8;
-                    gr = lutR[l]; gg = lutG[l]; gb = lutB[l];
+                    int l = monochromeLuma(r, g, b, bwWeightR, bwWeightG, bwWeightB);
+                    // A monochrome stock must remain neutral even if a legacy profile contains
+                    // slightly different per-channel gamma/tint values. Average the three tone
+                    // LUTs into one shared density curve rather than tinting the grey output.
+                    int mono = (lutR[l] + lutG[l] + lutB[l] + 1) / 3;
+                    gr = gg = gb = mono;
                 } else {
                     gr = lutR[r]; gg = lutG[g]; gb = lutB[b];
                     int l = (77 * gr + 151 * gg + 28 * gb) >> 8;
@@ -603,7 +652,9 @@ public class FilmLook {
         for (int i = 0; i < count; i++) {
             int pixel = input[i];
             if (spectral) pixel = spectralPixel(pixel >> 16 & 255, pixel >> 8 & 255, pixel & 255);
-            lumBuf[i] = (77 * (pixel >> 16 & 255) + 151 * (pixel >> 8 & 255) + 28 * (pixel & 255)) >> 8;
+            int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
+            lumBuf[i] = bw ? monochromeLuma(r, g, b, bwWeightR, bwWeightG, bwWeightB)
+                : (77 * r + 151 * g + 28 * b) >> 8;
         }
         return lumBuf;
     }
