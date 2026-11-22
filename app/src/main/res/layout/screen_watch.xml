@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:padding="6dp">
+    <ScrollView android:layout_width="0dp" android:layout_weight="3"
+        android:layout_height="match_parent" android:fillViewport="true" android:focusable="false">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Watching for new photos" android:textSize="20sp"/>
+            <TextView android:id="@+id/stock" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textSize="16sp"/>
+            <TextView android:id="@+id/status" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textSize="16sp"/>
+            <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100"/>
+            <TextView android:id="@+id/summary" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textSize="14sp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="13sp" android:text="Use the camera dial or arrow keys to choose an action. Output: DRKxxxxx.JPG next to each JPEG. DELETE = back."/>
+        </LinearLayout>
+    </ScrollView>
+    <ScrollView android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:fillViewport="true" android:focusable="false">
+    <LinearLayout android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_vertical">
+        <Button android:id="@+id/minimize" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="12sp"
+            android:textStyle="bold" android:text="Minimize"/>
+        <Button android:id="@+id/change_film" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="12sp"
+            android:textStyle="bold" android:text="Change film"/>
+        <Button android:id="@+id/view_photos" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="12sp"
+            android:textStyle="bold" android:text="View photos"/>
+        <Button android:id="@+id/recovery" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="12sp"
+            android:textStyle="bold" android:text="Review interruption" android:visibility="gone"/>
+        <Button android:id="@+id/stop" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="12sp"
+            android:textStyle="bold" android:text="Stop watching"/>
+        <Button android:id="@+id/exit" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="12sp"
+            android:textStyle="bold" android:text="Exit app"/>
+    </LinearLayout>
+    </ScrollView>
+</LinearLayout>

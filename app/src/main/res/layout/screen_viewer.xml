@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="6dp">
+    <TextView android:id="@+id/viewer_title" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="Developed photos" android:textSize="16sp"/>
+    <ImageView android:id="@+id/viewer_image" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter"
+        android:contentDescription="Developed photo"/>
+    <TextView android:id="@+id/viewer_status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textSize="13sp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <Button android:id="@+id/viewer_prev" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Previous"/>
+        <Button android:id="@+id/viewer_next" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Next"/>
+        <Button android:id="@+id/viewer_back" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="Back"/>
+    </LinearLayout>
+</LinearLayout>

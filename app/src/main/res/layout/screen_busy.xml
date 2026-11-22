@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:gravity="center" android:orientation="vertical" android:padding="16dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="Busy processing images..." android:textSize="22sp"/>
+    <TextView android:id="@+id/busy_status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center" android:textSize="14sp"/>
+    <TextView android:id="@+id/busy_count" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:textSize="20sp"/>
+    <ProgressBar android:id="@+id/busy_bar" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100"/>
+    <TextView android:id="@+id/busy_percent" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:textSize="18sp"/>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center">
+        <Button android:id="@+id/busy_files" android:layout_width="128dp"
+            android:layout_height="48dp" android:text="Select files" android:visibility="gone"/>
+        <Button android:id="@+id/busy_change_film" android:layout_width="128dp"
+            android:layout_height="48dp" android:text="Change film" android:visibility="gone"/>
+    </LinearLayout>
+</LinearLayout>

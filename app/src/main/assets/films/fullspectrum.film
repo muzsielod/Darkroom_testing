@@ -1,0 +1,30 @@
+# Full-spectrum camera look (no filter), estimated from colour - not true infrared.
+# Foliage and warm surfaces glow with a pale, slightly pink bloom; sky stays blue.
+order=30
+profileRevision=1
+name=Full Spectrum
+description=No IR filter: glowing foliage, soft bloom
+logo=FS
+accent=C2679E
+detail=35
+contrast=1.04
+highlightRolloff=30
+black=0.01
+white=1.00
+sat=1.05
+gammaR=0.99
+gammaG=1.00
+gammaB=1.01
+grain=0.25
+grainSize=1
+halation=0.6
+halationRadius=0.05
+halationR=1.0
+halationG=0.75
+halationB=0.85
+irGreen=1.6
+irBlue=0.4
+irRed=0.6
+irOutR=0.835,-0.324,-0.060,0.550
+irOutG=-0.090,0.823,-0.033,0.300
+irOutB=-0.165,-0.324,0.940,0.550

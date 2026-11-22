@@ -1,0 +1,18 @@
+# Ilford Delta 3200 inspired; provisional, not calibrated.
+order=22
+profileRevision=1
+name=Ilford Delta 3200
+description=Gritty black and white for night scenes
+logo=D
+artwork=delta3200
+accent=858B88
+bw=true
+contrast=1.14
+highlightRolloff=25
+black=0.01
+white=1.00
+sat=0
+grain=0.90
+grainSize=2
+grainFloor=0.18
+halation=0

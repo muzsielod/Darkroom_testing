@@ -1,0 +1,27 @@
+# Classic infrared look (720 nm filter), estimated from colour - not true infrared.
+# Blue sky, white-to-cream foliage, a little colour left.
+order=32
+profileRevision=1
+name=IR 720 nm
+description=Classic infrared: blue sky, white foliage
+logo=720
+accent=5B84B1
+detail=35
+contrast=1.08
+highlightRolloff=30
+black=0.01
+white=1.00
+sat=1.00
+grain=0.20
+grainSize=1
+halation=0.8
+halationRadius=0.05
+halationR=1.0
+halationG=0.95
+halationB=0.90
+irGreen=1.8
+irBlue=2.0
+irRed=0.5
+irOutR=0.10,0.00,0.00,0.90
+irOutG=0.00,0.20,0.00,0.80
+irOutB=0.00,0.00,0.35,0.65

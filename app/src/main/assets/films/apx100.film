@@ -1,0 +1,17 @@
+artwork=apx100
+order=25
+profileRevision=3
+# Agfa APX 100 inspired; provisional, not calibrated.
+name=AgfaPhoto APX 100
+description=Neutral monochrome, fine grain
+logo=APX
+accent=B5B8B2
+bw=true
+contrast=1.10
+highlightRolloff=20
+black=0.015
+white=1.00
+sat=0
+grain=0.32
+grainSize=1
+halation=0

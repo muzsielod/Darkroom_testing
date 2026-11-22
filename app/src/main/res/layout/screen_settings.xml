@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:padding="8dp">
+<ScrollView
+    android:id="@+id/settings_scroll"
+    android:layout_width="0dp" android:layout_weight="3" android:layout_height="match_parent"
+    android:fillViewport="true" android:focusable="false" android:focusableInTouchMode="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:descendantFocusability="afterDescendants">
+        <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="20sp" android:paddingBottom="4dp"/>
+        <TextView android:id="@+id/settings_instructions" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="13sp"
+            android:text="UP / DOWN select | CENTER edit | LEFT / RIGHT adjust while editing, or move to actions | DELETE = back"
+            android:paddingBottom="4dp"/>
+        <TextView android:id="@+id/l0" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s0" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l1" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s1" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l2" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s2" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l3" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s3" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l4" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s4" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l5" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s5" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l6" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s6" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+        <TextView android:id="@+id/l7" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
+        <SeekBar android:id="@+id/s7" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
+    </LinearLayout>
+</ScrollView>
+    <ScrollView android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:fillViewport="true" android:focusable="false">
+    <LinearLayout android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_vertical">
+        <Button android:id="@+id/start" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
+            android:focusable="true" android:text="Start watching"/>
+        <Button android:id="@+id/back" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
+            android:focusable="true" android:text="Back"/>
+        <CheckBox android:id="@+id/fullres" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:focusable="true"
+            android:textSize="12sp" android:text="Full resolution"/>
+        <CheckBox android:id="@+id/date_imprint" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:focusable="true"
+            android:textSize="12sp" android:text="Date and time imprint"/>
+    </LinearLayout>
+    </ScrollView>
+</LinearLayout>

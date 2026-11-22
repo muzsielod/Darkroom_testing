@@ -1,0 +1,26 @@
+artwork=ektar100
+order=9
+profileRevision=2
+# Kodak Ektar 100 inspired; provisional, not calibrated.
+name=Kodak Ektar 100
+description=Vivid warm colour and fine grain
+logo=E
+accent=C95744
+contrast=1.12
+highlightRolloff=20
+black=0.015
+white=0.99
+sat=1.20
+gammaR=0.97
+gammaG=0.995
+gammaB=1.015
+highR=0.010
+highG=0.004
+highB=-0.005
+grain=0.20
+grainSize=1
+halation=0
+mixRG=-0.02
+satShadow=0.05
+satHigh=-0.1
+grainColor=0.15

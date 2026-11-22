@@ -1,0 +1,103 @@
+/* Darkroom - GPL-2.0-or-later. */
+package org.darkroom;
+
+import android.os.Bundle;
+import java.io.File;
+
+/** Snapshot all processing inputs rather than sharing mutable preferences across processes. */
+final class WorkerJob {
+    static Bundle encode(File in, File out, File scratch, FilmStock f, DevelopSettings s,
+            boolean full, boolean imprint) {
+        Bundle b = new Bundle();
+        b.putString("input", in.getAbsolutePath());
+        b.putString("output", out.getAbsolutePath());
+        if (scratch != null) b.putString("scratch", scratch.getAbsolutePath());
+        b.putString("id", f.id); b.putString("name", f.name); b.putString("description", f.description);
+        b.putDoubleArray("film", filmValues(f));
+        b.putDoubleArray("look", lookValues(f));
+        if (f.spectral) b.putDoubleArray("spectral", spectralValues(f));
+        b.putBoolean("bw", f.bw); b.putInt("grainSize", f.grainSize);
+        b.putInt("revision", f.profileRevision);
+        b.putIntArray("settings", settingsValues(s));
+        b.putBoolean("full", full); b.putBoolean("imprint", imprint);
+        return b;
+    }
+
+    static double[] filmValues(FilmStock f) {
+        return new double[] { f.contrast, f.black, f.white, f.sat,
+            f.gammaR, f.gammaG, f.gammaB, f.shadowR, f.shadowG, f.shadowB,
+            f.highR, f.highG, f.highB, f.grain, f.halation };
+    }
+
+    static double[] lookValues(FilmStock f) {
+        return new double[] { f.mixRG, f.mixRB, f.mixGR, f.mixGB, f.mixBR, f.mixBG,
+            f.satShadow, f.satHigh, f.grainFloor, f.grainColor, f.halationRadius,
+            f.halationR, f.halationG, f.halationB };
+    }
+
+    /** Infrared stage: gains for green, blue and red, then the 3x4 output matrix. */
+    static double[] spectralValues(FilmStock f) {
+        double[] a = new double[15];
+        a[0] = f.irGreen; a[1] = f.irBlue; a[2] = f.irRed;
+        System.arraycopy(f.irOut, 0, a, 3, 12);
+        return a;
+    }
+
+    static void applySpectralValues(FilmStock f, double[] a) {
+        f.spectral = true;
+        f.irGreen = a[0]; f.irBlue = a[1]; f.irRed = a[2];
+        System.arraycopy(a, 3, f.irOut, 0, 12);
+    }
+
+    static int[] settingsValues(DevelopSettings s) {
+        return new int[] { s.highlightTone, s.shadowTone, s.grain,
+            s.detail, s.halation, s.contrast, s.saturation, s.highlightRolloff };
+    }
+
+    static FilmStock film(Bundle b) {
+        double[] a = b.getDoubleArray("film");
+        if (a == null || a.length != 15 || b.getString("id") == null || b.getString("name") == null)
+            throw new IllegalArgumentException("Invalid film snapshot");
+        FilmStock f = new FilmStock(b.getString("id"), b.getString("name"), b.getString("description"));
+        applyFilmValues(f, a);
+        double[] l = b.getDoubleArray("look");
+        if (l == null || l.length != 14) throw new IllegalArgumentException("Invalid film look snapshot");
+        applyLookValues(f, l);
+        f.bw=b.getBoolean("bw"); f.grainSize=b.getInt("grainSize");
+        f.profileRevision=b.getInt("revision");
+        double[] sp = b.getDoubleArray("spectral"); // absent for ordinary films
+        if (sp != null) {
+            if (sp.length != 15) throw new IllegalArgumentException("Invalid film spectral snapshot");
+            applySpectralValues(f, sp);
+        }
+        return f;
+    }
+
+    static void applyFilmValues(FilmStock f, double[] a) {
+        f.contrast=a[0]; f.black=a[1]; f.white=a[2]; f.sat=a[3];
+        f.gammaR=a[4]; f.gammaG=a[5]; f.gammaB=a[6];
+        f.shadowR=a[7]; f.shadowG=a[8]; f.shadowB=a[9];
+        f.highR=a[10]; f.highG=a[11]; f.highB=a[12]; f.grain=a[13]; f.halation=a[14];
+    }
+
+    static void applyLookValues(FilmStock f, double[] l) {
+        f.mixRG=l[0]; f.mixRB=l[1]; f.mixGR=l[2]; f.mixGB=l[3]; f.mixBR=l[4]; f.mixBG=l[5];
+        f.satShadow=l[6]; f.satHigh=l[7]; f.grainFloor=l[8]; f.grainColor=l[9]; f.halationRadius=l[10];
+        f.halationR=l[11]; f.halationG=l[12]; f.halationB=l[13];
+    }
+
+    static DevelopSettings settings(Bundle b) {
+        int[] a = b.getIntArray("settings");
+        if (a == null || a.length != 8) throw new IllegalArgumentException("Invalid settings snapshot");
+        DevelopSettings s = new DevelopSettings();
+        applySettingsValues(s, a);
+        return s;
+    }
+
+    static void applySettingsValues(DevelopSettings s, int[] a) {
+        s.highlightTone=a[0]; s.shadowTone=a[1]; s.grain=a[2]; s.detail=a[3];
+        s.halation=a[4]; s.contrast=a[5]; s.saturation=a[6]; s.highlightRolloff=a[7];
+    }
+
+    private WorkerJob() {}
+}

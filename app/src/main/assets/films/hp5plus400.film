@@ -1,0 +1,21 @@
+# Ilford HP5 Plus 400 inspired: rich monochrome, smooth highlights and visible grain.
+order=19
+profileRevision=2
+name=Ilford HP5 Plus 400
+description=Rich black and white, classic grain
+logo=HP5
+artwork=hp5plus400
+accent=BFC4BD
+bw=true
+contrast=1.14
+highlightRolloff=25
+black=0.015
+white=1.00
+gammaR=0.98
+gammaG=0.98
+gammaB=0.98
+sat=0
+grain=0.60
+grainSize=2
+halation=0
+grainFloor=0.15

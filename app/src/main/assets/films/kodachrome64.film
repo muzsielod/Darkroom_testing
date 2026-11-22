@@ -1,0 +1,27 @@
+artwork=kodachrome64
+order=15
+profileRevision=2
+# Kodachrome 64 inspired; provisional, not calibrated.
+name=Kodak Kodachrome 64
+description=Warm colour, rich contrast and fine grain
+logo=K64
+accent=B84F36
+contrast=1.13
+highlightRolloff=16
+black=0.012
+white=0.995
+sat=1.12
+gammaR=0.97
+gammaG=0.99
+gammaB=1.025
+shadowB=0.004
+highR=0.012
+highG=0.005
+highB=-0.006
+grain=0.20
+grainSize=1
+halation=0
+mixRG=-0.02
+mixGR=0.03
+satHigh=-0.15
+grainColor=0.1
