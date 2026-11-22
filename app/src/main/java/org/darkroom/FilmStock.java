@@ -30,8 +30,11 @@ public class FilmStock {
     public double bwRedSensitivity = 0.299, bwGreenSensitivity = 0.587, bwBlueSensitivity = 0.114;
     public double grainFloor = 0.125;                              // grain left in shadows/highlights (0..1)
     public double grainColor;                                      // 0 mono grain .. 1 independent per-channel grain
-    public double halationRadius = 0.033;                          // glow radius as a share of image width
-    public double halationR = 1.0, halationG = 0.35, halationB = 0.10; // glow colour
+    public double halationRadius = 0.033;                          // glow radius as a share of the image long edge
+    public double halationR = 1.0, halationG = 0.35, halationB = 0.10; // glow colour / linear channel gains
+    public double halationThreshold = 0.68;                         // linear-light highlight-key midpoint
+    public double halationSoftness = 0.20;                          // linear-light soft-knee width
+    public double halationBloom = 0.35;                             // broad diffusion contribution (0..1)
     public boolean bw;
     public boolean builtIn;
     public double grain = 0.4;       // 0..1 base strength
@@ -95,6 +98,9 @@ public class FilmStock {
         s.halationR = Math.max(0, Math.min(1, num(p, "halationR", s.halationR)));
         s.halationG = Math.max(0, Math.min(1, num(p, "halationG", s.halationG)));
         s.halationB = Math.max(0, Math.min(1, num(p, "halationB", s.halationB)));
+        s.halationThreshold = bounded(p, "halationThreshold", s.halationThreshold, 0.25, 0.98);
+        s.halationSoftness = bounded(p, "halationSoftness", s.halationSoftness, 0.02, 0.60);
+        s.halationBloom = bounded(p, "halationBloom", s.halationBloom, 0, 1);
     }
 
     private static final String[] HUE_NAMES = {

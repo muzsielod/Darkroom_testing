@@ -6,23 +6,70 @@ import java.io.File;
 
 /** Snapshot all processing inputs rather than sharing mutable preferences across processes. */
 final class WorkerJob {
+    /**
+     * Plain-Java representation of the worker request. Keeping this separate from Android's
+     * Bundle lets the serialization contract be tested by local JVM unit tests (where Android
+     * framework methods are stubs), while encode/readSnapshot remain the process boundary.
+     */
+    static final class Snapshot {
+        final String input, output, scratch, id, name, description;
+        final double[] film, look, color, spectral, bwResponse;
+        final int[] settings;
+        final boolean hasSpectral, bw, full, imprint;
+        final int grainSize, revision;
+
+        Snapshot(String input, String output, String scratch, String id, String name,
+                String description, double[] film, double[] look, double[] color,
+                double[] spectral, double[] bwResponse, int[] settings,
+                boolean hasSpectral, boolean bw, boolean full, boolean imprint,
+                int grainSize, int revision) {
+            this.input = input; this.output = output; this.scratch = scratch;
+            this.id = id; this.name = name; this.description = description;
+            this.film = film; this.look = look; this.color = color;
+            this.spectral = spectral; this.bwResponse = bwResponse; this.settings = settings;
+            this.hasSpectral = hasSpectral; this.bw = bw; this.full = full; this.imprint = imprint;
+            this.grainSize = grainSize; this.revision = revision;
+        }
+    }
+
+    /** Build a testable snapshot without invoking Android framework APIs. */
+    static Snapshot snapshot(File in, File out, File scratch, FilmStock f, DevelopSettings s,
+            boolean full, boolean imprint) {
+        return new Snapshot(in.getAbsolutePath(), out.getAbsolutePath(),
+            scratch == null ? null : scratch.getAbsolutePath(), f.id, f.name, f.description,
+            filmValues(f), lookValues(f), colorValues(f),
+            f.spectral ? spectralValues(f) : null, bwValues(f), settingsValues(s),
+            f.spectral, f.bw, full, imprint, f.grainSize, f.profileRevision);
+    }
+
     static Bundle encode(File in, File out, File scratch, FilmStock f, DevelopSettings s,
             boolean full, boolean imprint) {
+        return writeSnapshot(snapshot(in, out, scratch, f, s, full, imprint));
+    }
+
+    private static Bundle writeSnapshot(Snapshot s) {
         Bundle b = new Bundle();
-        b.putString("input", in.getAbsolutePath());
-        b.putString("output", out.getAbsolutePath());
-        if (scratch != null) b.putString("scratch", scratch.getAbsolutePath());
-        b.putString("id", f.id); b.putString("name", f.name); b.putString("description", f.description);
-        b.putDoubleArray("film", filmValues(f));
-        b.putDoubleArray("look", lookValues(f));
-        b.putDoubleArray("color", colorValues(f));
-        if (f.spectral) b.putDoubleArray("spectral", spectralValues(f));
-        b.putBoolean("bw", f.bw); b.putInt("grainSize", f.grainSize);
-        b.putDoubleArray("bwResponse", bwValues(f));
-        b.putInt("revision", f.profileRevision);
-        b.putIntArray("settings", settingsValues(s));
-        b.putBoolean("full", full); b.putBoolean("imprint", imprint);
+        b.putString("input", s.input); b.putString("output", s.output);
+        if (s.scratch != null) b.putString("scratch", s.scratch);
+        b.putString("id", s.id); b.putString("name", s.name); b.putString("description", s.description);
+        b.putDoubleArray("film", s.film); b.putDoubleArray("look", s.look);
+        b.putDoubleArray("color", s.color);
+        if (s.hasSpectral && s.spectral != null) b.putDoubleArray("spectral", s.spectral);
+        b.putBoolean("bw", s.bw); b.putInt("grainSize", s.grainSize);
+        b.putDoubleArray("bwResponse", s.bwResponse); b.putInt("revision", s.revision);
+        b.putIntArray("settings", s.settings);
+        b.putBoolean("full", s.full); b.putBoolean("imprint", s.imprint);
         return b;
+    }
+
+    private static Snapshot readSnapshot(Bundle b) {
+        double[] spectral = b.getDoubleArray("spectral");
+        return new Snapshot(b.getString("input"), b.getString("output"), b.getString("scratch"),
+            b.getString("id"), b.getString("name"), b.getString("description"),
+            b.getDoubleArray("film"), b.getDoubleArray("look"), b.getDoubleArray("color"),
+            spectral, b.getDoubleArray("bwResponse"), b.getIntArray("settings"),
+            spectral != null, b.getBoolean("bw"), b.getBoolean("full"),
+            b.getBoolean("imprint"), b.getInt("grainSize"), b.getInt("revision"));
     }
 
     static double[] filmValues(FilmStock f) {
@@ -34,7 +81,8 @@ final class WorkerJob {
     static double[] lookValues(FilmStock f) {
         return new double[] { f.mixRG, f.mixRB, f.mixGR, f.mixGB, f.mixBR, f.mixBG,
             f.satShadow, f.satHigh, f.grainFloor, f.grainColor, f.halationRadius,
-            f.halationR, f.halationG, f.halationB };
+            f.halationR, f.halationG, f.halationB,
+            f.halationThreshold, f.halationSoftness, f.halationBloom };
     }
 
     /** Per-hue colour response: eight hue shifts followed by eight saturation changes. */
@@ -96,22 +144,26 @@ final class WorkerJob {
     }
 
     static FilmStock film(Bundle b) {
-        double[] a = b.getDoubleArray("film");
-        if (a == null || a.length != 15 || b.getString("id") == null || b.getString("name") == null)
+        return film(readSnapshot(b));
+    }
+
+    static FilmStock film(Snapshot snapshot) {
+        if (snapshot.film == null || snapshot.film.length != 15
+                || snapshot.id == null || snapshot.name == null)
             throw new IllegalArgumentException("Invalid film snapshot");
-        FilmStock f = new FilmStock(b.getString("id"), b.getString("name"), b.getString("description"));
-        applyFilmValues(f, a);
-        double[] l = b.getDoubleArray("look");
-        if (l == null || l.length != 14) throw new IllegalArgumentException("Invalid film look snapshot");
-        applyLookValues(f, l);
-        applyColorValues(f, b.getDoubleArray("color"));
-        f.bw=b.getBoolean("bw"); f.grainSize=b.getInt("grainSize");
-        applyBwValues(f, b.getDoubleArray("bwResponse"));
-        f.profileRevision=b.getInt("revision");
-        double[] sp = b.getDoubleArray("spectral"); // absent for ordinary films
-        if (sp != null) {
-            if (sp.length != 15) throw new IllegalArgumentException("Invalid film spectral snapshot");
-            applySpectralValues(f, sp);
+        FilmStock f = new FilmStock(snapshot.id, snapshot.name, snapshot.description);
+        applyFilmValues(f, snapshot.film);
+        if (snapshot.look == null || (snapshot.look.length != 14 && snapshot.look.length != 17))
+            throw new IllegalArgumentException("Invalid film look snapshot");
+        applyLookValues(f, snapshot.look);
+        applyColorValues(f, snapshot.color);
+        f.bw = snapshot.bw; f.grainSize = snapshot.grainSize;
+        applyBwValues(f, snapshot.bwResponse);
+        f.profileRevision = snapshot.revision;
+        if (snapshot.spectral != null) {
+            if (snapshot.spectral.length != 15)
+                throw new IllegalArgumentException("Invalid film spectral snapshot");
+            applySpectralValues(f, snapshot.spectral);
         }
         return f;
     }
@@ -124,14 +176,24 @@ final class WorkerJob {
     }
 
     static void applyLookValues(FilmStock f, double[] l) {
+        if (l == null || (l.length != 14 && l.length != 17))
+            throw new IllegalArgumentException("Invalid film look snapshot");
         f.mixRG=l[0]; f.mixRB=l[1]; f.mixGR=l[2]; f.mixGB=l[3]; f.mixBR=l[4]; f.mixBG=l[5];
         f.satShadow=l[6]; f.satHigh=l[7]; f.grainFloor=l[8]; f.grainColor=l[9]; f.halationRadius=l[10];
         f.halationR=l[11]; f.halationG=l[12]; f.halationB=l[13];
+        if (l.length == 17) {
+            f.halationThreshold=l[14]; f.halationSoftness=l[15]; f.halationBloom=l[16];
+        }
     }
 
     static DevelopSettings settings(Bundle b) {
-        int[] a = b.getIntArray("settings");
-        if (a == null || (a.length != 8 && a.length != 9)) throw new IllegalArgumentException("Invalid settings snapshot");
+        return settings(readSnapshot(b));
+    }
+
+    static DevelopSettings settings(Snapshot snapshot) {
+        int[] a = snapshot.settings;
+        if (a == null || (a.length != 8 && a.length != 9))
+            throw new IllegalArgumentException("Invalid settings snapshot");
         DevelopSettings s = new DevelopSettings();
         applySettingsValues(s, a);
         return s;

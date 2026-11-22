@@ -317,8 +317,15 @@ size (long side about 1732 px); the cell scales with image dimensions, so full- 
 exports retain the same grain size relative to the photograph. The grain engine combines fine,
 medium and coarser deterministic stochastic fields, applies the perturbation in linear-light exposure
 space, then converts back to sRGB. Grain remains deterministic and continuous across processing strips.
-`halationRadius` (share of
-image width, 0.005-0.08), `halationR`, `halationG` and `halationB` (0-1) set the glow size and colour.
+`halationRadius` (share of the image long edge, 0.005-0.08), `halationR`, `halationG` and
+`halationB` (0-1) set the glow size and linear-light colour gains. `halationThreshold` (0.25-0.98,
+default 0.68) is the linear-light highlight-key midpoint, `halationSoftness` (0.02-0.60, default
+0.20) is its soft-knee width, and `halationBloom` (0-1, default 0.35) controls the broad, lower-energy
+diffusion in addition to the tighter halo. The engine extracts highlights before the film grade,
+using a linear-light luma/peak blend so saturated practical lights can contribute; it then builds
+separate tight and broad blur scales and composites the tinted glow with a linear-light screen blend
+before grain. Missing keys in older custom profiles use the defaults. Portrait and landscape images
+scale glow radius against the same long edge.
 Films with `halation=0` (including the B&W stocks, Vista, Kodachrome, Velvia, Provia and Ektar) skip the halation pass
 entirely, which makes them develop faster. Bump `profileRevision` when changing a profile so saved
 per-film adjustments reset.

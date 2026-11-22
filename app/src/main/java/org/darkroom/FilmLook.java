@@ -38,6 +38,7 @@ public class FilmLook {
     private final int[] irM = new int[12]; // rows R', G', B' over (R, G, B, NIR), scaled by 256
     private final int[] irScale = new int[256]; // 255 * 65536 / (luminance + 64): colour cast relative to brightness
     private final int grainColour, glowR, glowG, glowB, glowRadius;
+    private final int halationThreshold, halationSoftness, halationBloom;
     private final int bwWeightR, bwWeightG, bwWeightB;
     private final int highlightTone, shadowTone, sharpAmt;
     private final int[] spat, wl, wc;
@@ -111,6 +112,9 @@ public class FilmLook {
         this.glowG = (int) Math.round(256 * st.halationG);
         this.glowB = (int) Math.round(256 * st.halationB);
         this.glowRadius = Math.max(1, (int) Math.round(st.halationRadius * 800));
+        this.halationThreshold = (int) Math.round(st.halationThreshold * 65535.0);
+        this.halationSoftness = (int) Math.round(st.halationSoftness * 65535.0);
+        this.halationBloom = (int) Math.round(st.halationBloom * 256.0);
         this.glowAmt = s.halation * 3000 / 100;
         prepareColorTables(st, s);
     }
@@ -328,29 +332,92 @@ public class FilmLook {
             }
     }
 
-    /** px: a small (about 1/8 scale) ARGB copy of the image, used to build the halation glow. */
+    /**
+     * Build a scene-referred highlight mask from the small source preview. The mask uses a
+     * soft-knee key in linear light, with a modest peak-channel contribution so saturated
+     * practicals (notably red/tungsten signs) can trigger halation without making ordinary
+     * coloured midtones glow. A tight core and a lower-energy broad diffusion are blurred
+     * separately, approximating the localized red halo plus softer base reflection.
+     */
     public void setGlow(int[] px, int w, int h) {
-        if (glowAmt <= 0) return;
-        int[] hl = new int[w * h];
-        for (int i = 0; i < hl.length; i++) {
+        if (glowAmt <= 0 || px == null || w <= 0 || h <= 0 || px.length < w * h) return;
+        int count = w * h;
+        int[] mask = new int[count];
+        int low = Math.max(0, halationThreshold - halationSoftness / 2);
+        int high = Math.min(65535, halationThreshold + halationSoftness / 2);
+        int span = Math.max(1, high - low);
+        for (int i = 0; i < count; i++) {
             int p = px[i];
             if (spectral) p = spectralPixel(p >> 16 & 255, p >> 8 & 255, p & 255);
-            int pr = p >> 16 & 255, pg = p >> 8 & 255, pb = p & 255;
-            int l = bw ? monochromeLuma(pr, pg, pb, bwWeightR, bwWeightG, bwWeightB)
-                : (77 * pr + 151 * pg + 28 * pb) >> 8;
-            hl[i] = Math.min(255, Math.max(0, l - 170) * 3);
+            int r = SRGB_TO_LINEAR[p >> 16 & 255];
+            int g = SRGB_TO_LINEAR[p >> 8 & 255];
+            int b = SRGB_TO_LINEAR[p & 255];
+            int luminance = (int) (((long) 13933 * r + (long) 46871 * g + (long) 4732 * b + 32768L) >> 16);
+            int peak = Math.max(r, Math.max(g, b));
+            int signal = (luminance * 112 + peak * 144 + 128) >> 8; // 43.75% luma, 56.25% peak
+            int t = Math.max(0, Math.min(65535, ((signal - low) * 65535) / span));
+            int smooth = (int) (((long) t * t * (3L * 65535L - 2L * t) + 2147418112L) / 4294836225L);
+            int energy = (int) (((long) smooth * signal + 32767L) / 65535L);
+            // Keep the mask in 8.8 fixed point through the blur passes. A byte mask loses
+            // most of a small point-light's energy after repeated wide box blurs, which makes
+            // the broad bloom disappear or become dependent on integer truncation.
+            mask[i] = (int) (((long) energy * 255L * 256L + 32767L) / 65535L);
         }
-        int r = Math.max(2, Math.round(glowRadius * w / 800f));
-        blur(hl, w, h, r); blur(hl, w, h, r);
-        glow = new int[w * h];
-        for (int i = 0; i < hl.length; i++) {
-            int v = hl[i];
-            int gr = Math.min(255, v * glowAmt >> 8);
-            glow[i] = bw ? (gr << 16 | gr << 8 | gr)
-                : (Math.min(255, gr * glowR >> 8) << 16 | Math.min(255, gr * glowG >> 8) << 8 | Math.min(255, gr * glowB >> 8));
+
+        int longSide = Math.max(w, h);
+        int baseRadius = scaledHalationRadius(glowRadius, longSide);
+        int coreRadius = Math.max(1, Math.round(baseRadius * 0.22f));
+        int diffusionRadius = Math.max(coreRadius + 1,
+            Math.round(baseRadius * (0.55f + 0.35f * halationBloom / 256.0f)));
+
+        int[] core = mask.clone();
+        blurGaussianApproximation(core, w, h, coreRadius, 2);
+
+        glow = new int[count];
+        int coreWeight = 184; // tight halo / local reflection
+        int diffusionWeight = halationBloom * 72 / 256;
+        if (diffusionWeight > 0) blurGaussianApproximation(mask, w, h, diffusionRadius, 3);
+        for (int i = 0; i < count; i++) {
+            // core/mask remain 8.8 fixed point; keep that precision until after applying
+            // the glow strength so faint broad diffusion is not rounded away prematurely.
+            int combinedQ8 = (core[i] * coreWeight + mask[i] * diffusionWeight + 128) >> 8;
+            int linearEnergy = Math.min(65535,
+                (int) (((long) combinedQ8 * 257L * glowAmt + 32768L) >> 16));
+            int red = linearToSrgb((int) (((long) linearEnergy * glowR + 128) >> 8));
+            int green = bw ? red : linearToSrgb((int) (((long) linearEnergy * glowG + 128) >> 8));
+            int blue = bw ? red : linearToSrgb((int) (((long) linearEnergy * glowB + 128) >> 8));
+            glow[i] = (red << 16) | (green << 8) | blue;
         }
         gw = w; gh = h;
         prepareGlowSampling();
+    }
+
+    static int halationPreviewSampleSize(int width, int height) {
+        int longSide = Math.max(1, Math.max(width, height));
+        int sampleSize = 1;
+        while (longSide > 800L * sampleSize && sampleSize < (1 << 29)) sampleSize <<= 1;
+        return sampleSize;
+    }
+
+    static int scaledHalationRadius(int radiusAt800, int longSide) {
+        return Math.max(1, (int) Math.round(Math.max(1, radiusAt800) * Math.max(1, longSide) / 800.0));
+    }
+
+    private static void blurGaussianApproximation(int[] pixels, int w, int h, int radius, int passes) {
+        for (int i = 0; i < passes; i++) blur(pixels, w, h, Math.max(1, radius));
+    }
+
+    private static int linearToSrgb(int linear) {
+        int v = Math.max(0, Math.min(65535, linear));
+        int index = (v * 4096 + 32767) / 65535;
+        return LINEAR_TO_SRGB[index];
+    }
+
+    private static int screenLinear(int sourceSrgb, int glowSrgb) {
+        int source = SRGB_TO_LINEAR[clamp(sourceSrgb)];
+        int light = SRGB_TO_LINEAR[clamp(glowSrgb)];
+        int result = source + (int) (((long) (65535 - source) * light + 32767L) / 65535L);
+        return linearToSrgb(result);
     }
 
     private void prepareGlowSampling() {
@@ -604,9 +671,9 @@ public class FilmLook {
                     int hr = lerp(p00 >> 16 & 255, p01 >> 16 & 255, p10 >> 16 & 255, p11 >> 16 & 255, wx, wy);
                     int hg = lerp(p00 >> 8 & 255, p01 >> 8 & 255, p10 >> 8 & 255, p11 >> 8 & 255, wx, wy);
                     int hb = lerp(p00 & 255, p01 & 255, p10 & 255, p11 & 255, wx, wy);
-                    r = 255 - (255 - r) * (255 - hr) / 255;
-                    g = 255 - (255 - g) * (255 - hg) / 255;
-                    b = 255 - (255 - b) * (255 - hb) / 255;
+                    r = screenLinear(r, hr);
+                    g = screenLinear(g, hg);
+                    b = screenLinear(b, hb);
                 }
 
                 if (grainAmt > 0) {

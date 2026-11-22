@@ -206,8 +206,9 @@ public class Pipeline {
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(source.getAbsolutePath(), bounds);
         BitmapFactory.Options options = new BitmapFactory.Options();
-        options.inSampleSize = 1;
-        while (bounds.outWidth / options.inSampleSize > 800) options.inSampleSize *= 2;
+        // Bound the longest edge, not only the width: portrait photos can have a much
+        // taller preview, and the halo radius is defined relative to the preview long edge.
+        options.inSampleSize = FilmLook.halationPreviewSampleSize(bounds.outWidth, bounds.outHeight);
         Bitmap preview = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
         if (preview == null) throw new IOException("Could not decode halation preview");
         int width = preview.getWidth(), height = preview.getHeight();

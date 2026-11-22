@@ -317,4 +317,21 @@ public class FilmStockParserTest {
         assertEquals(0.04, stock.mixGR, 0.0001);
         assertEquals(-0.2, stock.satHigh, 0.0001);
         assertEquals(0.5, stock.grainColor, 0.0001);
-    }}
+    }
+
+    @Test public void halationResponseParametersParseAndValidate() throws Exception {
+        FilmStock stock = read("name=H\nhalationThreshold=0.61\nhalationSoftness=0.24\nhalationBloom=0.72\n");
+        assertEquals(0.61, stock.halationThreshold, 0.0001);
+        assertEquals(0.24, stock.halationSoftness, 0.0001);
+        assertEquals(0.72, stock.halationBloom, 0.0001);
+        for (String property : new String[] { "halationThreshold=0.1", "halationSoftness=0.8", "halationBloom=1.1", "halationBloom=NaN" }) {
+            try {
+                read("name=Bad\n" + property + "\n");
+                fail("Expected invalid halation parameter: " + property);
+            } catch (IllegalArgumentException expected) {
+                assertNotNull(expected.getMessage());
+            }
+        }
+    }
+
+}
