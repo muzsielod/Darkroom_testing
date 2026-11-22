@@ -1,0 +1,24 @@
+apply plugin: 'com.android.application'
+def licenseAssets = layout.buildDirectory.dir('generated/license-assets')
+tasks.register('copyLicenseAssets', Copy) {
+    from(rootProject.file('LICENSE'))
+    from(rootProject.file('OPENMEMORIES-LICENSE'))
+    into(licenseAssets.map { it.dir('licenses') })
+}
+android {
+    namespace 'org.darkroom'
+    compileSdkVersion 33
+    defaultConfig {
+        applicationId "org.darkroom"
+        minSdkVersion 10      // Sony camera Android (2.3-4.x)
+        targetSdkVersion 28   // installs on modern phones; legacy storage access kept
+        versionCode 2
+        versionName "0.3-jpeg"
+    }
+    dependencies {
+        testImplementation 'junit:junit:4.13.2'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    sourceSets.main.assets.srcDir(licenseAssets)
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('copyLicenseAssets') }
