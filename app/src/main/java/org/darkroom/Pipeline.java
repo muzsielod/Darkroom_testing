@@ -82,7 +82,7 @@ public class Pipeline {
         throw new IOException("No free DRK output name in " + parent);
     }
 
-    /** Develops a JPEG into the film look. Full resolution unless the user chose half resolution. */
+    /** Develops a JPEG into the film look. Half mode outputs 50% of source pixels, not 50% per side. */
     public static synchronized void process(Context context, File in, File out, File scratchDir, FilmStock stock,
             DevelopSettings s, Progress p)
             throws InterruptedException, IOException {
@@ -96,40 +96,44 @@ public class Pipeline {
         if (scratchDir != null) ensureScratchDirectory(scratchDir);
         checkCancelled(p);
         p.onStage("Reading JPEG", 2);
-        int sample = fullRes ? 1 : 2;
         try {
-            develop(context, in, out, scratchDir, stock, s, p, out.getName().hashCode(), sample, dateImprint);
+            develop(context, in, out, scratchDir, stock, s, p, out.getName().hashCode(), fullRes, dateImprint);
         } catch (OutOfMemoryError e) {
             throw new MemoryException(e);
         }
     }
 
     private static void develop(Context context, final File src, File out, File scratchDir, FilmStock st,
-            DevelopSettings s, Progress p, int seed, final int sample, boolean dateImprint)
+            DevelopSettings s, Progress p, int seed, final boolean fullRes, boolean dateImprint)
             throws IOException, InterruptedException {
         final BitmapRegionDecoder dec = BitmapRegionDecoder.newInstance(src.getAbsolutePath(), false);
-        final int w = dec.getWidth() / sample, h = dec.getHeight() / sample;
+        final int sourceWidth = dec.getWidth(), sourceHeight = dec.getHeight();
         final BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inSampleSize = sample;
+        // Decode source rows at native resolution. The half-resolution output is exactly
+        // half the source pixel count, not half of each dimension (which would be 25%).
+        opts.inSampleSize = 1;
         try {
-            developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
-                processingPauses(sample), new PixelSource() {
-                public int width() { return w; }
-                public int height() { return h; }
+            PixelSource decoded = new PixelSource() {
+                public int width() { return sourceWidth; }
+                public int height() { return sourceHeight; }
                 public void readRows(int top, int rows, int[] pixels) throws IOException {
-                    Rect rect = new Rect(0, top * sample, w * sample, (top + rows) * sample);
+                    Rect rect = new Rect(0, top, sourceWidth, top + rows);
                     Bitmap strip = dec.decodeRegion(rect, opts);
-                    if (strip == null || strip.getWidth() != w || strip.getHeight() != rows) {
+                    if (strip == null || strip.getWidth() != sourceWidth || strip.getHeight() != rows) {
                         if (strip != null) strip.recycle();
                         throw new IOException("Decode failed");
                     }
                     try {
-                        strip.getPixels(pixels, 0, w, 0, 0, w, rows);
+                        strip.getPixels(pixels, 0, sourceWidth, 0, 0, sourceWidth, rows);
                     } finally {
                         strip.recycle();
                     }
                 }
-            });
+            };
+            PixelSource output = fullRes ? decoded : new ResampledPixelSource(decoded,
+                PixelResampler.halfDimension(sourceWidth), PixelResampler.halfDimension(sourceHeight));
+            developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
+                processingPauses(fullRes), output);
         } finally {
             dec.recycle();
         }
@@ -141,8 +145,45 @@ public class Pipeline {
         void readRows(int top, int rows, int[] pixels) throws IOException;
     }
 
-    static int processingPauses(int sample) {
-        return sample == 1 ? FULL_RES_PAUSES : HALF_RES_PAUSES;
+    static int processingPauses(boolean fullRes) {
+        return fullRes ? FULL_RES_PAUSES : HALF_RES_PAUSES;
+    }
+
+    /** Converts native decoded rows into a lower pixel-count output without throwing away
+     * half of each dimension. It holds only the source rows needed by the current strip. */
+    private static final class ResampledPixelSource implements PixelSource {
+        private final PixelSource source;
+        private final int width, height;
+        private int[] sourceRows = new int[0];
+
+        ResampledPixelSource(PixelSource source, int width, int height) {
+            if (source == null || width <= 0 || height <= 0
+                    || width > source.width() || height > source.height()) {
+                throw new IllegalArgumentException("Invalid resampled image dimensions");
+            }
+            this.source = source;
+            this.width = width;
+            this.height = height;
+        }
+        public int width() { return width; }
+        public int height() { return height; }
+        public void readRows(int top, int rows, int[] pixels) throws IOException {
+            if (top < 0 || rows < 0 || top + rows > height || pixels == null
+                    || pixels.length < width * rows) {
+                throw new IllegalArgumentException("Invalid output row range");
+            }
+            if (rows == 0) return;
+            double yScale = source.height() / (double) height;
+            int sourceTop = (int) Math.floor(top * yScale);
+            int sourceBottom = (int) Math.ceil((top + rows) * yScale);
+            sourceBottom = Math.min(source.height(), sourceBottom);
+            int neededRows = sourceBottom - sourceTop;
+            int neededPixels = source.width() * neededRows;
+            if (sourceRows.length < neededPixels) sourceRows = new int[neededPixels];
+            source.readRows(sourceTop, neededRows, sourceRows);
+            PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
+                neededRows, pixels, width, top, rows, height);
+        }
     }
 
     private static void developRows(Context context, File glowFile, File out,

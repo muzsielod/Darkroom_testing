@@ -59,6 +59,9 @@
         <CheckBox android:id="@+id/fullres" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:focusable="true"
             android:textSize="12sp" android:text="Full resolution"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="10sp" android:paddingLeft="8dp" android:paddingBottom="4dp"
+            android:text="Off: 50% of source pixels (24 MP → 12 MP; APS-C 12 MP → 6 MP)."/>
         <CheckBox android:id="@+id/date_imprint" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:focusable="true"
             android:textSize="12sp" android:text="Date and time imprint"/>

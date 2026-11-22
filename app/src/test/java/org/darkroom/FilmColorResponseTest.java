@@ -58,9 +58,9 @@ public class FilmColorResponseTest {
         FilmStock gold = readBuiltIn("gold200");
         FilmStock velvia = readBuiltIn("velvia50");
         FilmStock hp5 = readBuiltIn("hp5plus400");
-        assertEquals(4, portra.profileRevision);
-        assertEquals(4, gold.profileRevision);
-        assertEquals(4, velvia.profileRevision);
+        assertEquals(5, portra.profileRevision);
+        assertEquals(5, gold.profileRevision);
+        assertEquals(5, velvia.profileRevision);
         assertTrue(portra.hueSat[3] < 0); // muted greens
         assertTrue(gold.hueSat[1] > 0);   // warm orange response
         assertTrue(velvia.hueSat[3] > portra.hueSat[3]);

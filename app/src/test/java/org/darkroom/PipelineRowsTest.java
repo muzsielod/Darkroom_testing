@@ -80,16 +80,16 @@ public class PipelineRowsTest {
         RecordingProgress half = new RecordingProgress();
         FilmStock stock = new FilmStock("test", "Test", "");
         DevelopSettings settings = new DevelopSettings();
-        assertEquals(3, Pipeline.processingPauses(1));
-        assertEquals(2, Pipeline.processingPauses(2));
+        assertEquals(3, Pipeline.processingPauses(true));
+        assertEquals(2, Pipeline.processingPauses(false));
         ByteArrayOutputStream fullOutput = new ByteArrayOutputStream();
         ByteArrayOutputStream halfOutput = new ByteArrayOutputStream();
         JpegWriter fullWriter = new JpegWriter(fullOutput, width, height, 92);
         JpegWriter halfWriter = new JpegWriter(halfOutput, width, height, 92);
         writeRows(source(width, height, pixels), new FilmLook(stock, settings, 1, width, height),
-            fullWriter, full, Pipeline.processingPauses(1));
+            fullWriter, full, Pipeline.processingPauses(true));
         writeRows(source(width, height, pixels), new FilmLook(stock, settings, 1, width, height),
-            halfWriter, half, Pipeline.processingPauses(2));
+            halfWriter, half, Pipeline.processingPauses(false));
         fullWriter.finish();
         halfWriter.finish();
         assertArrayEquals(fullOutput.toByteArray(), halfOutput.toByteArray());

@@ -1,16 +1,17 @@
+# Priority 5: conservative stock-family profile refinement; creative approximation, not scan-calibrated.
 artwork=provia100f
 order=13
-profileRevision=4
+profileRevision=5
 # Fujifilm Provia 100F inspired; provisional, not calibrated.
 name=Fujifilm Provia 100F
 description=Clean colour, crisp contrast and fine grain
 logo=PRO
 accent=5F9DB7
-contrast=1.12
-highlightRolloff=12
+contrast=1.08
+highlightRolloff=15
 black=0.01
 white=1.00
-sat=1.08
+sat=1.05
 gammaR=1.00
 gammaG=0.995
 gammaB=0.99
@@ -21,13 +22,13 @@ halation=0
 mixGR=0.01
 satHigh=-0.05
 grainColor=0.15
-toneToe=0.000
-toneShoulder=0.060
+toneToe=0.002
+toneShoulder=0.08
 # Film-specific hue response: small local adjustments, not a global saturation shift.
-hueSatRed=0.020
+hueSatRed=0.015
 hueSatOrange=0.010
-hueSatYellow=0.020
-hueSatGreen=0.040
-hueSatCyan=0.030
-hueSatBlue=0.040
+hueSatYellow=0.015
+hueSatGreen=0.030
+hueSatCyan=0.025
+hueSatBlue=0.030
 hueShiftBlue=1.000

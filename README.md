@@ -15,8 +15,11 @@ problems on the [GitHub issue tracker](https://github.com/muzsielod/Darkroom/iss
 
 - The read-only Creative Style check supports **Sony ILCE-7 firmware 3.20 only**.
   Processing and controls on other Sony Android camera models have not been tested.
-- The default output is half resolution; Options can enable full resolution, which
-  requires more time and memory. Processing is strip-based and produces JPEG.
+- The default output is **50% of the source pixel count**, preserving aspect ratio.
+  For example, 4000×6000 (24 MP) becomes approximately 2828×4243 (12 MP); an
+  APS-C JPEG of 4000×3000 (12 MP) becomes approximately 2828×2121 (6 MP).
+  Options can enable full resolution, which requires more time and memory. Processing
+  is strip-based and produces JPEG.
 - Output records the film name, ID, profile revision, slider values and dimensions in
   the JPEG comment and EXIF description, user comment and Windows Comments field.
   Photo viewers and sharing services vary in which fields they display or preserve.
@@ -80,7 +83,7 @@ Options are saved separately for each film. Highlight Tone and Shadow Tone are n
 at 50. Detail below 50 applies chroma noise reduction; above 50 applies sharpening.
 Grain and halation are off at 0. Contrast and saturation are neutral at 50; B&W films
 remain monochrome. Highlight Rolloff compresses bright tones above 0 but cannot restore
-clipped highlights. The full-resolution choice applies globally.
+clipped highlights. The full-resolution choice applies globally; when off, output dimensions are scaled by √0.5 in each direction so total pixel count is halved.
 Grain combines fine deterministic noise with softly clustered texture, follows a
 resolution-aware profile size, and is reduced toward deep shadows and bright highlights.
 Conventional black-and-white films also expose a Colour Filter adjustment: Neutral, Yellow,
@@ -89,7 +92,17 @@ defaults to Neutral; monochrome infrared profiles keep their spectral conversion
 the output; B&W output remains strictly monochrome.
 
 Each film supplies initial slider values. Increasing a film's `profileRevision` resets
-that film's saved sliders to its new defaults, leaving other films unchanged.
+that film's saved sliders to its new defaults, leaving other films unchanged. The current
+profile-tuning pass refines the 18 colour stocks and 8 conventional monochrome stocks as
+separate families: portrait negatives prioritize skin and gentle highlight transitions;
+consumer negatives, slide stocks and motion-picture stocks use different colour/contrast
+targets; and black-and-white stocks retain different grain and panchromatic weighting.
+The four spectral/IR profiles are unchanged in this pass. These are deliberately
+conservative creative starting points, not measured reproductions: no reference film scans
+or controlled chart captures were supplied for laboratory-style calibration. The 26
+revised conventional profiles increment their `profileRevision`, so their saved sliders
+reset once to the updated defaults on next load; the four spectral profiles keep their
+existing saved settings.
 
 The global **Date and time imprint** option is off by default. When enabled, it burns
 an amber, seven-segment `YY-MM-DD HH:mm` timestamp into the lower-right corner of each
