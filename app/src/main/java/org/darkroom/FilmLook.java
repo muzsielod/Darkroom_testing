@@ -33,8 +33,8 @@ public class FilmLook {
     private final boolean hueResponse;
     private final int mrr, mrg, mrb, mgr, mgg, mgb, mbr, mbg, mbb;
     private final boolean mixing;
-    private final boolean spectral;
-    private final boolean toneCurveActive, saturationActive;      // optional infrared / full-spectrum stage
+    private final boolean spectral;      // optional infrared / full-spectrum stage
+    private final boolean toneCurveActive, saturationActive;
     private final int irG, irB, irR;     // NIR-estimate gains, scaled by 256
     private final int[] irM = new int[12]; // rows R', G', B' over (R, G, B, NIR), scaled by 256
     private final int[] irScale = new int[256]; // 255 * 65536 / (luminance + 64): colour cast relative to brightness
