@@ -373,8 +373,12 @@ colour films. The wavelengths name the filters being imitated (cut-on values); t
 not ultraviolet, which lies below about 400 nm.
 
 The estimator relies on colour separation, so the four films start with Detail at 35 (mild chroma
-noise reduction). Set it to 50 for faster processing. The extra stage adds some work per pixel;
-its cost on the camera has not been measured.
+noise reduction). This is retained as a small prefilter for the spectral classifier; setting Detail
+to 50 skips it for faster processing. The spectral profiles otherwise start spectral-first: ordinary
+film-stock channel mixing, hue response and panchromatic B&W conversion are bypassed, while
+contrast, saturation, grain and halation are neutral/off by default. Their profile-specific RGB/NIR
+matrix defines the base colour or monochrome result. The matching sliders remain available as
+deliberate finishing controls; enabling them adds those extra processing stages.
 
 Profile keys, all optional. The values below are the IR 720 nm starting point:
 
@@ -402,8 +406,8 @@ large negative cross-channel weights. For monochrome infrared use `irOutR=0,0,0,
 before the film's own colour and tone, so `mix*`, `gamma*`, `sat`, grain and halation still apply
 on top; halation follows the estimated infrared brightness.
 
-The four built-in spectral profiles are revision 2. On upgrade, their saved per-film slider values
-are reset once to the revised starting values; settings for other films are unaffected.
+The four built-in spectral profiles are revision 3. On upgrade, their saved per-film slider values
+are reset once to the new spectral-first defaults; settings for other films are unaffected.
 
 ## Build and test
 
