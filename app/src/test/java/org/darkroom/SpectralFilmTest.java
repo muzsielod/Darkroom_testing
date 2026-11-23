@@ -150,6 +150,8 @@ public class SpectralFilmTest {
         for (String id : IR_IDS) {
             FilmStock stock = readBuiltIn(id);
             assertEquals(id + " contrast", 1.0, stock.contrast, 1e-9);
+            assertEquals(id + " black point", 0.0, stock.black, 1e-9);
+            assertEquals(id + " white point", 1.0, stock.white, 1e-9);
             assertEquals(id + " saturation", 1.0, stock.sat, 1e-9);
             assertEquals(id + " grain off", 0.0, stock.grain, 1e-9);
             assertEquals(id + " halation off", 0.0, stock.halation, 1e-9);
