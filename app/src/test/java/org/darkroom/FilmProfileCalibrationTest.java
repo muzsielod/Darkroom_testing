@@ -20,7 +20,7 @@ public class FilmProfileCalibrationTest {
     };
     private static final String[] SPECTRAL_IDS = { "fullspectrum", "ir665", "ir720", "ir850" };
 
-    @Test public void profileRevisionsResetOnlyTheProfilesChangedInPriorityFive() throws Exception {
+    @Test public void profileRevisionsResetOnlyTheProfilesChangedInTheirTuningPasses() throws Exception {
         for (String id : COLOUR_IDS) {
             FilmStock stock = readBuiltIn(id);
             assertEquals(id, 5, stock.profileRevision);
@@ -44,7 +44,7 @@ public class FilmProfileCalibrationTest {
         }
         for (String id : SPECTRAL_IDS) {
             FilmStock stock = readBuiltIn(id);
-            assertEquals(id, 2, stock.profileRevision);
+            assertEquals(id, 3, stock.profileRevision);
             assertTrue(id + " should use the spectral stage", stock.spectral);
         }
         assertEquals(30, COLOUR_IDS.length + BW_IDS.length + SPECTRAL_IDS.length);
