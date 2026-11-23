@@ -119,6 +119,24 @@ public class PixelResamplerTest {
         assertArrayEquals(expected, actual);
     }
 
+
+    @Test public void cachedHorizontalMapProducesIdenticalAreaSamples() {
+        int sourceWidth = 13, sourceHeight = 9, outputWidth = 9, outputHeight = 6;
+        int[] source = new int[sourceWidth * sourceHeight];
+        for (int i = 0; i < source.length; i++) {
+            source[i] = 0xff000000 | (((i * 17) & 255) << 16)
+                | (((i * 31) & 255) << 8) | ((i * 47) & 255);
+        }
+        int[] uncached = new int[outputWidth * outputHeight];
+        int[] cached = new int[outputWidth * outputHeight];
+        PixelResampler.resampleRows(source, sourceWidth, sourceHeight, 0, sourceHeight,
+            uncached, outputWidth, 0, outputHeight, outputHeight);
+        PixelResampler.resampleRows(source, sourceWidth, sourceHeight, 0, sourceHeight,
+            cached, outputWidth, 0, outputHeight, outputHeight,
+            new PixelResampler.XMap(sourceWidth, outputWidth));
+        assertArrayEquals(uncached, cached);
+    }
+
     @Test public void onePixelDimensionsNeverCollapseToZero() {
         assertEquals(1, PixelResampler.halfDimension(1));
         assertEquals(1, PixelResampler.halfDimension(2));

@@ -13,6 +13,23 @@ final class PixelResampler {
 
     private PixelResampler() { }
 
+    /** Immutable horizontal area map reused for every strip of the same image. */
+    static final class XMap {
+        final int[] start, end;
+        final double[] left, right;
+        XMap(int sourceWidth, int outputWidth) {
+            start = new int[outputWidth]; end = new int[outputWidth];
+            left = new double[outputWidth]; right = new double[outputWidth];
+            double scale = sourceWidth / (double) outputWidth;
+            for (int x = 0; x < outputWidth; x++) {
+                left[x] = x * scale;
+                right[x] = (x + 1) * scale;
+                start[x] = (int) Math.floor(left[x]);
+                end[x] = Math.min(sourceWidth, (int) Math.ceil(right[x]));
+            }
+        }
+    }
+
     static int halfDimension(int sourceDimension) {
         if (sourceDimension <= 0) throw new IllegalArgumentException("Invalid source dimension");
         return Math.max(1, (int) Math.round(sourceDimension * HALF_PIXEL_SCALE));
@@ -35,7 +52,24 @@ final class PixelResampler {
                 || (long) output.length < (long) outputWidth * outputRows) {
             throw new IllegalArgumentException("Invalid resampling arguments");
         }
-        double xScale = sourceWidth / (double) outputWidth;
+        resampleRows(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
+            output, outputWidth, outputTop, outputRows, outputHeight, new XMap(sourceWidth, outputWidth));
+    }
+
+    static void resampleRows(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
+            int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
+            int outputHeight, XMap xMap) {
+        if (source == null || output == null || sourceWidth <= 0 || sourceHeight <= 0
+                || outputWidth <= 0 || outputHeight <= 0 || sourceTop < 0 || outputTop < 0
+                || outputRows < 0 || outputTop + outputRows > outputHeight || sourceRowCount < 0
+                || sourceTop + sourceRowCount > sourceHeight
+                || (long) source.length < (long) sourceWidth * sourceRowCount
+                || (long) output.length < (long) outputWidth * outputRows
+                || xMap == null || xMap.start.length != outputWidth
+                || xMap.end.length != outputWidth || xMap.left.length != outputWidth
+                || xMap.right.length != outputWidth) {
+            throw new IllegalArgumentException("Invalid resampling arguments");
+        }
         double yScale = sourceHeight / (double) outputHeight;
 
         for (int oy = outputTop; oy < outputTop + outputRows; oy++) {
@@ -45,10 +79,10 @@ final class PixelResampler {
             int sy1 = Math.min(sourceHeight, (int) Math.ceil(y1));
             int outRow = (oy - outputTop) * outputWidth;
             for (int ox = 0; ox < outputWidth; ox++) {
-                double x0 = ox * xScale;
-                double x1 = (ox + 1) * xScale;
-                int sx0 = (int) Math.floor(x0);
-                int sx1 = Math.min(sourceWidth, (int) Math.ceil(x1));
+                double x0 = xMap.left[ox];
+                double x1 = xMap.right[ox];
+                int sx0 = xMap.start[ox];
+                int sx1 = xMap.end[ox];
                 double red = 0.0, green = 0.0, blue = 0.0, total = 0.0;
                 for (int sy = sy0; sy < sy1; sy++) {
                     double wy = Math.min(y1, sy + 1.0) - Math.max(y0, sy);

@@ -224,10 +224,11 @@ public class FilmLook {
         } else {
             hue = 1024 + ((r - g) * 256) / delta;
         }
-        hue %= 1536;
-        if (hue < 0) hue += 1536;
-        int adjustedHue = (hue + shiftTable[hue]) % 1536;
-        if (adjustedHue < 0) adjustedHue += 1536;
+        // The three max-channel branches already constrain hue to [0, 1535].
+        // Avoid a general modulo operation in this per-pixel hot path.
+        int adjustedHue = hue + shiftTable[hue];
+        while (adjustedHue < 0) adjustedHue += 1536;
+        while (adjustedHue >= 1536) adjustedHue -= 1536;
         int adjustedDelta = (delta * satTable[hue] + 128) >> 8;
         adjustedDelta = Math.max(0, Math.min(max, adjustedDelta));
         int low = max - adjustedDelta;
@@ -280,6 +281,16 @@ public class FilmLook {
     }
 
     public boolean wantsGlow() { return glowAmt > 0; }
+
+    /** Release image-sized working buffers before the next camera job is admitted. */
+    void release() {
+        glow = null; lumBuf = null;
+        gx1 = null; gx2 = null; gwx = null;
+        lumH = null; cbH = null; crH = null; cbT = null; crT = null; cbF = null; crF = null;
+        if (grainMedium != null) grainMedium.release();
+        if (grainCoarse != null) grainCoarse.release();
+        gw = 0; gh = 0;
+    }
 
     /** Extra rows needed above and below each strip (even number, 0 when denoise is off). */
     public int margin() { return Math.max(rh > 0 ? 2 * (rh + 1) : 0, sharpAmt > 0 ? 1 : 0); }
@@ -343,6 +354,9 @@ public class FilmLook {
         if (glowAmt <= 0 || px == null || w <= 0 || h <= 0 || px.length < w * h) return;
         int count = w * h;
         int[] mask = new int[count];
+        // Reuse one scratch plane for every separable blur pass. The previous implementation
+        // allocated a full-image temporary array on every pass (five passes for full halation).
+        int[] blurScratch = new int[count];
         int low = Math.max(0, halationThreshold - halationSoftness / 2);
         int high = Math.min(65535, halationThreshold + halationSoftness / 2);
         int span = Math.max(1, high - low);
@@ -371,12 +385,12 @@ public class FilmLook {
             Math.round(baseRadius * (0.55f + 0.35f * halationBloom / 256.0f)));
 
         int[] core = mask.clone();
-        blurGaussianApproximation(core, w, h, coreRadius, 2);
+        blurGaussianApproximation(core, w, h, coreRadius, 2, blurScratch);
 
         glow = new int[count];
         int coreWeight = 184; // tight halo / local reflection
         int diffusionWeight = halationBloom * 72 / 256;
-        if (diffusionWeight > 0) blurGaussianApproximation(mask, w, h, diffusionRadius, 3);
+        if (diffusionWeight > 0) blurGaussianApproximation(mask, w, h, diffusionRadius, 3, blurScratch);
         for (int i = 0; i < count; i++) {
             // core/mask remain 8.8 fixed point; keep that precision until after applying
             // the glow strength so faint broad diffusion is not rounded away prematurely.
@@ -390,6 +404,7 @@ public class FilmLook {
         }
         gw = w; gh = h;
         prepareGlowSampling();
+        // The temporary planes fall out of scope here; only the final glow plane is retained.
     }
 
     static int halationPreviewSampleSize(int width, int height) {
@@ -403,8 +418,9 @@ public class FilmLook {
         return Math.max(1, (int) Math.round(Math.max(1, radiusAt800) * Math.max(1, longSide) / 800.0));
     }
 
-    private static void blurGaussianApproximation(int[] pixels, int w, int h, int radius, int passes) {
-        for (int i = 0; i < passes; i++) blur(pixels, w, h, Math.max(1, radius));
+    private static void blurGaussianApproximation(int[] pixels, int w, int h, int radius,
+            int passes, int[] scratch) {
+        for (int i = 0; i < passes; i++) blur(pixels, w, h, Math.max(1, radius), scratch);
     }
 
     private static int linearToSrgb(int linear) {
@@ -428,8 +444,7 @@ public class FilmLook {
         }
     }
 
-    private static void blur(int[] a, int w, int h, int r) {
-        int[] t = new int[a.length];
+    private static void blur(int[] a, int w, int h, int r, int[] t) {
         for (int y = 0; y < h; y++) { // sliding-window mean over in-bounds samples
             int s = 0, n = 0;
             for (int k = 0; k <= Math.min(r, w - 1); k++) { s += a[y * w + k]; n++; }
@@ -481,9 +496,9 @@ public class FilmLook {
     private static final class GrainField {
         final int cell;
         final int seed;
-        final int[] cellX;
-        final int[] weightX;
-        final int[] weights;
+        int[] cellX;
+        int[] weightX;
+        int[] weights;
         int[] row0;
         int[] row1;
         int latticeY = Integer.MIN_VALUE;
@@ -527,6 +542,10 @@ public class FilmLook {
             int cx = cellX[x];
             int wy = weights[y % cell];
             return lerp(row0[cx], row0[cx + 1], row1[cx], row1[cx + 1], weightX[x], wy);
+        }
+
+        void release() {
+            cellX = null; weightX = null; weights = null; row0 = null; row1 = null;
         }
     }
 
@@ -613,7 +632,9 @@ public class FilmLook {
                     b = clamp(b + ((454 * dcb) >> 8));
                 }
 
-                if (spectral) {
+                if (spectral && lumIn == null) {
+                    // With sharpening enabled prepareLuminance has already applied the
+                    // identical spectral transform to this strip in place.
                     int q = spectralPixel(r, g, b);
                     r = q >> 16 & 255; g = q >> 8 & 255; b = q & 255;
                 }
@@ -718,7 +739,12 @@ public class FilmLook {
         if (lumBuf == null || lumBuf.length < count) lumBuf = new int[count];
         for (int i = 0; i < count; i++) {
             int pixel = input[i];
-            if (spectral) pixel = spectralPixel(pixel >> 16 & 255, pixel >> 8 & 255, pixel & 255);
+            if (spectral) {
+                pixel = spectralPixel(pixel >> 16 & 255, pixel >> 8 & 255, pixel & 255);
+                // The main colour pass consumes this same transformed strip. Keeping it in
+                // the existing input buffer avoids a second expensive spectral classification.
+                input[i] = 0xff000000 | pixel;
+            }
             int r = pixel >> 16 & 255, g = pixel >> 8 & 255, b = pixel & 255;
             lumBuf[i] = bw ? monochromeLuma(r, g, b, bwWeightR, bwWeightG, bwWeightB)
                 : (77 * r + 151 * g + 28 * b) >> 8;
