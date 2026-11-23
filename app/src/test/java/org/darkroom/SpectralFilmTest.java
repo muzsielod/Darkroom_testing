@@ -142,8 +142,52 @@ public class SpectralFilmTest {
                 }
                 assertEquals(id + " matrix row " + row, 1.0, sum, 1e-9);
             }
-            assertEquals(id + " profile revision", 2, stock.profileRevision);
+            assertEquals(id + " profile revision", 3, stock.profileRevision);
         }
+    }
+
+    @Test public void spectralProfilesDefaultToSpectralConversionWithNoExtraFilmEffects() throws Exception {
+        for (String id : IR_IDS) {
+            FilmStock stock = readBuiltIn(id);
+            assertEquals(id + " contrast", 1.0, stock.contrast, 1e-9);
+            assertEquals(id + " saturation", 1.0, stock.sat, 1e-9);
+            assertEquals(id + " grain off", 0.0, stock.grain, 1e-9);
+            assertEquals(id + " halation off", 0.0, stock.halation, 1e-9);
+            assertEquals(id + " neutral rolloff", 0, stock.highlightRolloff);
+            assertEquals(id + " classifier cleanup", 35, stock.detail);
+
+            DevelopSettings settings = DevelopSettings.forStock(stock);
+            assertEquals(50, settings.contrast);
+            assertEquals(50, settings.saturation);
+            assertEquals(0, settings.grain);
+            assertEquals(0, settings.halation);
+            FilmLook look = new FilmLook(stock, settings, 7, 16, 16);
+            assertFalse(id + " should not prepare halation by default", look.wantsGlow());
+            look.release();
+        }
+    }
+
+    @Test public void spectralPathSkipsOrdinaryMonochromeFilterButAllowsExplicitSaturation() throws Exception {
+        FilmStock deep = readBuiltIn("ir850");
+        DevelopSettings neutralFilter = DevelopSettings.forStock(deep);
+        neutralFilter.detail = 50;
+        DevelopSettings redFilter = DevelopSettings.forStock(deep);
+        redFilter.detail = 50;
+        redFilter.bwFilter = 3;
+        int[] deepInput = { 0xff3c642d, 0xff5a8cdc, 0xffb4826e };
+        assertArrayEquals(develop(deep, neutralFilter, deepInput),
+                develop(deep, redFilter, deepInput));
+
+        FilmStock colour = readBuiltIn("ir665");
+        DevelopSettings lowSat = DevelopSettings.forStock(colour);
+        lowSat.detail = 50;
+        lowSat.saturation = 0;
+        DevelopSettings highSat = DevelopSettings.forStock(colour);
+        highSat.detail = 50;
+        highSat.saturation = 100;
+        int[] colourInput = { 0xff3c642d, 0xff5a8cdc, 0xffb4826e };
+        assertFalse(java.util.Arrays.equals(develop(colour, lowSat, colourInput),
+                develop(colour, highSat, colourInput)));
     }
 
     @Test public void workerSnapshotKeepsInfraredValues() throws Exception {
@@ -209,8 +253,13 @@ public class SpectralFilmTest {
         settings.grain = 0;
         settings.halation = 0;
         settings.detail = 50;
+        return develop(stock, settings, pixels);
+    }
+
+    private static int[] develop(FilmStock stock, DevelopSettings settings, int... pixels) {
         int[] output = new int[pixels.length];
-        new FilmLook(stock, settings, 1, pixels.length, 1).process(pixels, pixels.length, 1, 0, 1, output, 0);
+        new FilmLook(stock, settings, 1, pixels.length, 1)
+                .process(pixels, pixels.length, 1, 0, 1, output, 0);
         return output;
     }
 
