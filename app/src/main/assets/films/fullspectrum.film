@@ -2,13 +2,13 @@
 order=30
 profileRevision=3
 name=Full Spectrum
-description=Full-spectrum colour: gentle foliage lift, soft pink bloom
+description=Full-spectrum simulation: visible colour with a gentle foliage lift
 logo=FS
 accent=C2679E
 detail=35
 contrast=1.00
 highlightRolloff=0
-black=0.01
+black=0.00
 white=1.00
 sat=1.00
 gammaR=1.00
