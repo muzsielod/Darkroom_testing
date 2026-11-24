@@ -100,10 +100,6 @@ public class Pipeline {
             develop(context, in, out, scratchDir, stock, s, p, out.getName().hashCode(), fullRes, dateImprint);
         } catch (OutOfMemoryError e) {
             throw new MemoryException(e);
-        } finally {
-            // The camera runs with a small shared heap. Bitmap/FilmLook buffers have been
-            // recycled or dereferenced by this point; request reclamation before the next job.
-            System.gc();
         }
     }
 
@@ -113,7 +109,6 @@ public class Pipeline {
         final BitmapRegionDecoder dec = BitmapRegionDecoder.newInstance(src.getAbsolutePath(), false);
         final int sourceWidth = dec.getWidth(), sourceHeight = dec.getHeight();
         final BitmapFactory.Options opts = new BitmapFactory.Options();
-        PixelSource output = null;
         // Decode source rows at native resolution. The half-resolution output is exactly
         // half the source pixel count, not half of each dimension (which would be 25%).
         opts.inSampleSize = 1;
@@ -134,14 +129,12 @@ public class Pipeline {
                         strip.recycle();
                     }
                 }
-                public void release() { }
             };
-            output = fullRes ? decoded : new ResampledPixelSource(decoded,
+            PixelSource output = fullRes ? decoded : new ResampledPixelSource(decoded,
                 PixelResampler.halfDimension(sourceWidth), PixelResampler.halfDimension(sourceHeight));
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
                 processingPauses(fullRes), output);
         } finally {
-            if (output != null) output.release();
             dec.recycle();
         }
     }
@@ -150,7 +143,6 @@ public class Pipeline {
         int width();
         int height();
         void readRows(int top, int rows, int[] pixels) throws IOException;
-        void release();
     }
 
     static int processingPauses(boolean fullRes) {
@@ -163,7 +155,6 @@ public class Pipeline {
         private final PixelSource source;
         private final int width, height;
         private int[] sourceRows = new int[0];
-        private final PixelResampler.XMap xMap;
 
         ResampledPixelSource(PixelSource source, int width, int height) {
             if (source == null || width <= 0 || height <= 0
@@ -173,14 +164,9 @@ public class Pipeline {
             this.source = source;
             this.width = width;
             this.height = height;
-            this.xMap = new PixelResampler.XMap(source.width(), width);
         }
         public int width() { return width; }
         public int height() { return height; }
-        public void release() {
-            sourceRows = null;
-            source.release();
-        }
         public void readRows(int top, int rows, int[] pixels) throws IOException {
             if (top < 0 || rows < 0 || top + rows > height || pixels == null
                     || pixels.length < width * rows) {
@@ -196,7 +182,7 @@ public class Pipeline {
             if (sourceRows.length < neededPixels) sourceRows = new int[neededPixels];
             source.readRows(sourceTop, neededRows, sourceRows);
             PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
-                neededRows, pixels, width, top, rows, height, xMap);
+                neededRows, pixels, width, top, rows, height);
         }
     }
 
@@ -215,12 +201,11 @@ public class Pipeline {
         }
         OutputStream fo = null;
         OutputTarget target = null;
-        FilmLook look = null;
         try {
             int W = source.width(), H = source.height();
             if (W <= 0 || H <= 0) throw new IOException("Invalid image dimensions");
             DateImprint imprint = prepareDateImprint(context, glowFile, dateImprint, W, H);
-            look = new FilmLook(st, s, seed, W, H);
+            FilmLook look = new FilmLook(st, s, seed, W, H);
             if (look.wantsGlow()) prepareHalation(glowFile, look, p);
             checkCancelled(p);
             String comment = filmComment(st, s, W, H);
@@ -242,8 +227,6 @@ public class Pipeline {
             if (fo != null) { try { fo.close(); } catch (IOException e) { /* ignore */ } }
             if (!directOutput) tmp.delete();
             if (target != null) target.cleanup();
-            // Drop all image-sized FilmLook buffers before the next queued photo starts.
-            if (look != null) look.release();
         }
     }
 
