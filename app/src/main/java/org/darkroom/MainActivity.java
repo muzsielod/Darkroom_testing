@@ -15,6 +15,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.WindowManager;
 import android.view.View;
 import android.view.animation.Animation;
 import android.view.animation.TranslateAnimation;
@@ -63,6 +64,17 @@ public class MainActivity extends Activity {
     };
     private static final String[] BW_FILTER_NAMES = { "Neutral", "Yellow", "Orange", "Red", "Green", "Blue" };
     private static final int WHITE = 0xFFFFFFFF, ORANGE = 0xFFFFB52E, GREEN = 0xFF66FF66;
+
+    private static final long PROCESSING_DIM_DELAY_MS = 2L * 60L * 1000L;
+    private static final float PROCESSING_DIM_BRIGHTNESS = 0.01f;
+    private boolean processingPowerSaverActive;
+    private boolean processingScreenDimmed;
+    private final Runnable dimProcessingScreen = new Runnable() {
+        public void run() {
+            if (!processingPowerSaverActive || !isBusy() || screen != BUSY || !hasWindowFocus()) return;
+            setProcessingScreenDimmed(true);
+        }
+    };
 
     private int screen = HOME;
     private File root, dir;
@@ -200,6 +212,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (isBusy()) {
                 if (screen != BUSY) showBusy();
+                syncProcessingPowerSaver();
                 updateBusy();
             } else if (screen == BUSY) {
                 clearBusyExit();
@@ -231,6 +244,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        syncProcessingPowerSaver();
         if (screen == BROWSE && queue == null) WatchService.pauseForBrowsing();
         if (WheelInputDiagnostic.isActive()) {
             WheelInputDiagnostic.stopTest();
@@ -244,6 +258,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        ui.removeCallbacks(dimProcessingScreen);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setProcessingScreenDimmed(false);
+        processingPowerSaverActive = false;
         if (screen == BROWSE && queue == null) WatchService.resumeAfterBrowsing();
         if (queue != null) queue.clearListener(manualListener);
         if (diagnosticQueue != null) diagnosticQueue.clearListener(diagnosticListener);
@@ -254,6 +272,63 @@ public class MainActivity extends Activity {
         homeDeleteDown = false;
         deletePending = false;
         super.onPause();
+    }
+
+    /**
+     * During development, keep Android's display timeout from suspending the camera.
+     * After two idle minutes, reduce the backlight to its minimum while retaining the
+     * screen-on flag and the processing services' independent partial CPU wake locks.
+     */
+    private void syncProcessingPowerSaver() {
+        boolean active = isBusy() && screen == BUSY && hasWindowFocus();
+        if (!active) {
+            ui.removeCallbacks(dimProcessingScreen);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            setProcessingScreenDimmed(false);
+            processingPowerSaverActive = false;
+            return;
+        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!processingPowerSaverActive) {
+            processingPowerSaverActive = true;
+            setProcessingScreenDimmed(false);
+            ui.removeCallbacks(dimProcessingScreen);
+            ui.postDelayed(dimProcessingScreen, PROCESSING_DIM_DELAY_MS);
+        }
+    }
+
+    private void resetProcessingIdleTimer() {
+        if (!isBusy() || screen != BUSY || !hasWindowFocus()) return;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setProcessingScreenDimmed(false);
+        processingPowerSaverActive = true;
+        ui.removeCallbacks(dimProcessingScreen);
+        ui.postDelayed(dimProcessingScreen, PROCESSING_DIM_DELAY_MS);
+    }
+
+    private void setProcessingScreenDimmed(boolean dimmed) {
+        if (processingScreenDimmed == dimmed) return;
+        processingScreenDimmed = dimmed;
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.screenBrightness = dimmed ? PROCESSING_DIM_BRIGHTNESS
+            : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(params);
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        resetProcessingIdleTimer();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) syncProcessingPowerSaver();
+        else {
+            ui.removeCallbacks(dimProcessingScreen);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            setProcessingScreenDimmed(false);
+            processingPowerSaverActive = false;
+        }
     }
 
     private boolean hasStoragePermission() {
@@ -748,6 +823,7 @@ public class MainActivity extends Activity {
             files.requestFocus();
         }
         updateBusy();
+        syncProcessingPowerSaver();
     }
 
     private void updateBusy() {
