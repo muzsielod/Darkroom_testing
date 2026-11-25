@@ -735,8 +735,7 @@ public class MainActivity extends Activity {
             return true;
         }
         if (isBusy()) {
-            if (screen == BUSY && queue == null && diagnosticQueue == null
-                    && handleBusyNavigation(event)) return true;
+            if (screen == BUSY && handleBusyNavigation(event)) return true;
             handleBusyKey(event);
             return true;
         }
@@ -813,7 +812,7 @@ public class MainActivity extends Activity {
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getAction() == MotionEvent.ACTION_DOWN) resetProcessingIdleTimer();
-        if (isBusy() && !(screen == BUSY && queue == null && diagnosticQueue == null)) return true;
+        if (isBusy() && screen != BUSY) return true;
         return super.dispatchTouchEvent(event);
     }
 
@@ -835,7 +834,6 @@ public class MainActivity extends Activity {
         files.setVisibility(watching ? View.VISIBLE : View.GONE);
         changeFilm.setVisibility(View.VISIBLE);
         ((Button) changeFilm).setText("Choose Film");
-        files.setVisibility(watching ? View.VISIBLE : View.GONE);
         files.setFocusableInTouchMode(true);
         changeFilm.setFocusableInTouchMode(true);
         files.setOnClickListener(new View.OnClickListener() {
