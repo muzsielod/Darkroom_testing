@@ -17,6 +17,6 @@
         <Button android:id="@+id/busy_files" android:layout_width="128dp"
             android:layout_height="48dp" android:text="Select files" android:visibility="gone"/>
         <Button android:id="@+id/busy_change_film" android:layout_width="128dp"
-            android:layout_height="48dp" android:text="Change film" android:visibility="gone"/>
+            android:layout_height="48dp" android:text="Choose Film" android:visibility="gone"/>
     </LinearLayout>
 </LinearLayout>
