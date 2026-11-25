@@ -17,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.Animation;
 import android.view.animation.TranslateAnimation;
 import android.widget.AdapterView;
@@ -69,6 +70,7 @@ public class MainActivity extends Activity {
     private static final float PROCESSING_DIM_BRIGHTNESS = 0.01f;
     private boolean processingPowerSaverActive;
     private boolean processingScreenDimmed;
+    private View processingDimOverlay;
     private final Runnable dimProcessingScreen = new Runnable() {
         public void run() {
             if (!processingPowerSaverActive || !isBusy() || screen != BUSY || !hasWindowFocus()) return;
@@ -307,12 +309,35 @@ public class MainActivity extends Activity {
     }
 
     private void setProcessingScreenDimmed(boolean dimmed) {
-        if (processingScreenDimmed == dimmed) return;
-        processingScreenDimmed = dimmed;
         WindowManager.LayoutParams params = getWindow().getAttributes();
         params.screenBrightness = dimmed ? PROCESSING_DIM_BRIGHTNESS
             : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         getWindow().setAttributes(params);
+        if (dimmed) {
+            if (processingDimOverlay == null) {
+                View decor = getWindow().getDecorView();
+                if (decor instanceof ViewGroup) {
+                    View overlay = new View(this);
+                    overlay.setBackgroundColor(0xFF000000);
+                    overlay.setAlpha(0.96f);
+                    overlay.setClickable(false);
+                    overlay.setFocusable(false);
+                    overlay.setFocusableInTouchMode(false);
+                    overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    ((ViewGroup) decor).addView(overlay, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    processingDimOverlay = overlay;
+                }
+            }
+            processingScreenDimmed = true;
+        } else {
+            if (processingDimOverlay != null) {
+                if (processingDimOverlay.getParent() instanceof ViewGroup)
+                    ((ViewGroup) processingDimOverlay.getParent()).removeView(processingDimOverlay);
+                processingDimOverlay = null;
+            }
+            processingScreenDimmed = false;
+        }
     }
 
     @Override public void onUserInteraction() {
@@ -704,6 +729,11 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (isBusy() && isShutterKey(event)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
+                minimizeForShutter();
+            return true;
+        }
         if (isBusy()) {
             if (screen == BUSY && queue == null && diagnosticQueue == null
                     && handleBusyNavigation(event)) return true;
@@ -782,6 +812,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getAction() == MotionEvent.ACTION_DOWN) resetProcessingIdleTimer();
         if (isBusy() && !(screen == BUSY && queue == null && diagnosticQueue == null)) return true;
         return super.dispatchTouchEvent(event);
     }
@@ -802,28 +833,46 @@ public class MainActivity extends Activity {
         View files = findViewById(R.id.busy_files);
         View changeFilm = findViewById(R.id.busy_change_film);
         files.setVisibility(watching ? View.VISIBLE : View.GONE);
-        changeFilm.setVisibility(watching ? View.VISIBLE : View.GONE);
-        if (watching) {
-            files.setFocusableInTouchMode(true);
-            changeFilm.setFocusableInTouchMode(true);
-            files.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { openFileBrowser(); }
-            });
-            changeFilm.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    if (!WatchService.busy) {
-                        showHome();
-                        return;
-                    }
-                    Toast.makeText(MainActivity.this,
-                        "Finish pending photos and check camera storage before changing film",
-                        Toast.LENGTH_LONG).show();
-                }
-            });
-            files.requestFocus();
-        }
+        changeFilm.setVisibility(View.VISIBLE);
+        ((Button) changeFilm).setText("Choose Film");
+        files.setVisibility(watching ? View.VISIBLE : View.GONE);
+        files.setFocusableInTouchMode(true);
+        changeFilm.setFocusableInTouchMode(true);
+        files.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openFileBrowser(); }
+        });
+        changeFilm.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { stopProcessingAndChooseFilm(); }
+        });
+        if (watching) files.requestFocus(); else changeFilm.requestFocus();
         updateBusy();
         syncProcessingPowerSaver();
+    }
+
+    private void stopProcessingAndChooseFilm() {
+        ui.removeCallbacks(dimProcessingScreen);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setProcessingScreenDimmed(false);
+        processingPowerSaverActive = false;
+        ui.removeCallbacks(startManualWhenPaused);
+        manualStartPending = false;
+        if (queue != null) {
+            queue.clearListener(manualListener);
+            queue.cancel();
+            queue = null;
+        }
+        if (diagnosticQueue != null) {
+            diagnosticQueue.clearListener(diagnosticListener);
+            diagnosticQueue.cancelTest();
+            diagnosticQueue = null;
+        }
+        if (WatchService.running)
+            stopService(new Intent(MainActivity.this, WatchService.class));
+        selected.clear();
+        diagnosticSelection = false;
+        decoderSelection = false;
+        clearBusyExit();
+        showHome();
     }
 
     private void updateBusy() {
