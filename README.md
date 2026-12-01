@@ -429,3 +429,13 @@ in `app/src/main/jni/camera_store.c` is based on
 [OPENMEMORIES-LICENSE](OPENMEMORIES-LICENSE); both license texts are packaged in the
 APK under `assets/licenses/`. JUnit is a test-only dependency; Android Gradle Plugin
 and the Android SDK/NDK are build tools, not bundled app libraries.
+
+## Disclaimer
+
+**Development and test status.** This repository is a testing/development copy of Darkroom, not a separately validated production release. Changes may be experimental, incomplete, temporary, or intended only for a particular test cycle. A successful build or an individual test on one Sony ILCE-7 does not demonstrate compatibility with other cameras, firmware versions, or storage configurations.
+
+**Use with non-critical material.** The app processes photographs and interacts with camera storage. Use a test device or non-critical images wherever possible, back up photographs first, and verify that originals and output files remain intact. Do not rely on this testing copy for unattended operation, irreplaceable images, or time-critical work.
+
+**No warranty or liability.** This software is provided “AS IS”, without warranties or guarantees of any kind. To the fullest extent permitted by applicable law, the author and contributors disclaim responsibility and liability for loss or damage arising from installation, use, testing, misuse, failure, or inability to operate, including damage to cameras, storage media, photographs, firmware, data, or other products. Nothing in this notice excludes liability that cannot lawfully be excluded.
+
+**Reuse and licensing.** This repository's existing `LICENSE` remains in force. Reuse, modification, and redistribution must comply with it and all applicable third-party licenses and notices, including the separate OpenMemories-related notices.
