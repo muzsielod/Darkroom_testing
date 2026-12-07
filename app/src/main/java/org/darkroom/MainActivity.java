@@ -525,7 +525,7 @@ public class MainActivity extends Activity {
         } else {
             screenOff.setChecked(Prefs.screenOffWhileProcessing(this)
                     && ScreenOffController.isAdminActive(this));
-            screenOffHint.setText("Requires approval for Darkroom to turn the display off. No PIN or screen lock may be configured.");
+            screenOffHint.setText("Requires Android approval. A PIN, pattern or password must not be configured.");
             screenOff.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                 public void onCheckedChanged(CompoundButton c, boolean enabled) {
                     if (!enabled) {
