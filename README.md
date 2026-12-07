@@ -65,7 +65,8 @@ of DRK JPEGs in DCIM and immediate subfolders, newest first; reopen it to refres
 The **Delete** button removes the displayed developed DRK JPEG after confirmation; **No**
 is selected by default. It never targets the original camera JPEG. A missing JPEG end
 marker is reported as incomplete, but a marker does not prove a
-photo is undamaged. When all detected watched photos have finished, choose **Change
+photo is undamaged. If Android refuses a deletion, the viewer keeps the photo in its
+list and reports the failure; it does not remove the original camera JPEG. When all detected watched photos have finished, choose **Change
 film** on the watching screen (or press Delete to return to the carousel) and select
 another film without stopping the watcher. Newly detected photos then use that film.
 Pending photos, storage read errors and recovery stops prevent film changes. Detection
