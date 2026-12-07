@@ -130,7 +130,6 @@ public class DevelopQueue extends Thread {
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darkroom:manual-processing");
             wakeLock.acquire();
             powerGuard = SonyPowerGuard.acquire(context, "manual batch");
-            ScreenOffController.turnOffDuringProcessing(context, "manual batch");
             trace("POWER_GUARD requested: Sony automatic power-off suppression for manual batch");
             monitor = new ManualCaptureMonitor();
             monitor.start();

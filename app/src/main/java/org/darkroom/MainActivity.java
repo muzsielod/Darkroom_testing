@@ -43,7 +43,6 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
     private static final int HOME = 0, SETTINGS = 1, WATCH = 2, BROWSE = 3, BUSY = 5;
-    private static final int REQUEST_SCREEN_OFF_ADMIN = 6412;
     private static final int[] WATCH_CONTROLS = { R.id.minimize, R.id.change_film, R.id.view_photos, R.id.recovery, R.id.stop, R.id.exit };
     private static final int[] SETTING_CONTROLS = {
         R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8
@@ -250,16 +249,6 @@ public class MainActivity extends Activity {
         ui.post(refresh);
     }
 
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_SCREEN_OFF_ADMIN) return;
-        boolean enabled = resultCode == RESULT_OK && ScreenOffController.isAdminActive(this);
-        Toast.makeText(this, enabled
-                ? "Automatic screen-off enabled for photo development."
-                : "Android approval was not granted; the display will stay on during development.",
-                Toast.LENGTH_LONG).show();
-    }
-
     @Override protected void onPause() {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         processingKeepScreenOn = false;
@@ -335,24 +324,6 @@ public class MainActivity extends Activity {
         stock = Prefs.stock(this);
         settings = Prefs.settings(this);
         if (WatchService.running) showWatch(); else showHome();
-        // Android requires the user to approve device-admin privileges before
-        // Darkroom can request display sleep. Ask on launch until approval is granted.
-        if (!ScreenOffController.isAdminActive(this)) {
-            ui.post(new Runnable() {
-                public void run() { requestScreenOffAdminIfNeeded(); }
-            });
-        }
-    }
-
-    private void requestScreenOffAdminIfNeeded() {
-        if (ScreenOffController.isAdminActive(this)) return;
-        try {
-            startActivityForResult(ScreenOffController.adminActivationIntent(this),
-                    REQUEST_SCREEN_OFF_ADMIN);
-        } catch (RuntimeException e) {
-            Toast.makeText(this, "Could not request Android screen-off approval: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
-        }
     }
 
     // ---------- Home: film carousel ----------
