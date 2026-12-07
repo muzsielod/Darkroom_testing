@@ -554,18 +554,26 @@ public class WatchService extends Service {
 
     private File developAttempt(File file, FilmStock stock, DevelopSettings settings,
             long generation, long pauseGeneration, int attempt) throws IOException, InterruptedException {
-        synchronized (Pipeline.class) {
-            if (stop || quiet.interrupted(generation) || browsePause.interrupted(pauseGeneration))
-                throw new InterruptedException("Processing paused");
-            MemoryGuard.check(this, file);
-            File output = Pipeline.unusedOutputFor(file);
-            String details = recordAttempt(file, stock);
-            if (watchLog != null && !trace("BEGIN " + details + " attempt=" + attempt
-                    + " output=" + output.getAbsolutePath() + "; " + memorySnapshot()))
+        SonyPowerGuard.Lease powerGuard = SonyPowerGuard.acquire(this, "watched photo " + file.getName());
+        try {
+            if (watchLog != null && !trace("POWER_GUARD requested: Sony automatic power-off suppression for "
+                    + file.getName()))
                 throw new InterruptedException("Diagnostic log failed");
-            WorkerClient.process(this, file, output, getExternalCacheDir(),
-                stock, settings, watchProgress(file, details, generation, pauseGeneration));
-            return output;
+            synchronized (Pipeline.class) {
+                if (stop || quiet.interrupted(generation) || browsePause.interrupted(pauseGeneration))
+                    throw new InterruptedException("Processing paused");
+                MemoryGuard.check(this, file);
+                File output = Pipeline.unusedOutputFor(file);
+                String details = recordAttempt(file, stock);
+                if (watchLog != null && !trace("BEGIN " + details + " attempt=" + attempt
+                        + " output=" + output.getAbsolutePath() + "; " + memorySnapshot()))
+                    throw new InterruptedException("Diagnostic log failed");
+                WorkerClient.process(this, file, output, getExternalCacheDir(),
+                    stock, settings, watchProgress(file, details, generation, pauseGeneration));
+                return output;
+            }
+        } finally {
+            powerGuard.release();
         }
     }
 
