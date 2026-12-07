@@ -184,10 +184,18 @@ Sony's camera power manager to suppress auto power-off (`APO/NO`), refreshes
 that request every 60 seconds, and requests normal power management (`APO/NORMAL`)
 when processing ends. This is a proprietary broadcast with no acknowledgement, so
 support and effectiveness must be confirmed on each camera and firmware. The display
-is kept at its normal brightness during processing; the earlier two-minute dimming
-action was removed after it coincided with a camera restart during physical testing.
-Do not rely on unattended processing until the Sony ILCE-7 has passed a long-duration
-physical test with the camera's own power-save setting enabled.
+stays at normal brightness unless the optional screen-off setting is enabled.
+
+The **Screen off during processing** option asks Android to approve Darkroom as a
+device administrator so it can request display sleep when a manual batch or watched
+photo starts. The request uses Android's device-policy lock operation, not a dimming
+overlay or global brightness change. The existing partial CPU wake lock and Sony
+`APO/NO` guard remain active during development. Darkroom refuses this mode when a
+secure screen lock is configured, to avoid requiring credentials to wake the camera.
+It is opt-in in Options and requires explicit approval in Android. Display-off and
+continued processing must still be confirmed on the ILCE-7 firmware; the API request
+does not prove that the camera honours it. Do not rely on unattended processing until
+the camera has passed a longer physical test with its own power-save setting enabled.
 
 Each development attempt runs in a separate short-lived process. The app waits for
 its result and process exit before starting another photo, so Android can reclaim
