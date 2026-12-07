@@ -226,6 +226,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        SonyPowerGuard.restoreNormalIfIdle(this);
         root = new File(Environment.getExternalStorageDirectory(), "DCIM");
         dir = root;
         if (Build.VERSION.SDK_INT >= 23 && !hasStoragePermission()) {
