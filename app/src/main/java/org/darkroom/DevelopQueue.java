@@ -119,6 +119,7 @@ public class DevelopQueue extends Thread {
 
     @Override public void run() {
         PowerManager.WakeLock wakeLock = null;
+        SonyPowerGuard.Lease powerGuard = null;
         final int n = files.size();
         int failures = 0;
         String lastError = "";
@@ -128,6 +129,8 @@ public class DevelopQueue extends Thread {
             PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darkroom:manual-processing");
             wakeLock.acquire();
+            powerGuard = SonyPowerGuard.acquire(context, "manual batch");
+            trace("POWER_GUARD requested: Sony automatic power-off suppression for manual batch");
             monitor = new ManualCaptureMonitor();
             monitor.start();
             final ManualCaptureMonitor capture = monitor;
@@ -217,6 +220,7 @@ public class DevelopQueue extends Thread {
         }
         finally {
             if (monitor != null) monitor.stopMonitor();
+            if (powerGuard != null) powerGuard.release();
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         }
         try {
