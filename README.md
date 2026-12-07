@@ -63,7 +63,7 @@ When editing a slider, use the wheel or left/right to adjust it. Touch and track
 navigation are also supported where available. The viewer shows downsampled previews
 of DRK JPEGs in DCIM and immediate subfolders, newest first; reopen it to refresh.
 The **Delete** button removes the displayed developed DRK JPEG after confirmation; **No**
-is selected by default. It never targets the original camera JPEG. A missing JPEG end
+is selected by default (the No button receives initial focus). It never targets the original camera JPEG. A missing JPEG end
 marker is reported as incomplete, but a marker does not prove a
 photo is undamaged. If Android refuses a deletion, the viewer keeps the photo in its
 list and reports the failure; it does not remove the original camera JPEG. When all detected watched photos have finished, choose **Change
