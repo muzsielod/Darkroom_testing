@@ -192,8 +192,9 @@ photo starts. The request uses Android's device-policy lock operation, not a dim
 overlay or global brightness change. The existing partial CPU wake lock and Sony
 `APO/NO` guard remain active during development. Darkroom refuses this mode when a
 secure screen lock is configured, to avoid requiring credentials to wake the camera.
-It is opt-in in Options and requires explicit approval in Android. Display-off and
-continued processing must still be confirmed on the ILCE-7 firmware; the API request
+It is opt-in in Options and requires explicit approval in Android; uncheck it in
+Options to disable the feature and remove Darkroom's device-admin permission. Display-off
+and continued processing must still be confirmed on the ILCE-7 firmware; the API request
 does not prove that the camera honours it. Do not rely on unattended processing until
 the camera has passed a longer physical test with its own power-save setting enabled.
 
