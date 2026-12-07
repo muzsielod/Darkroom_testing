@@ -62,7 +62,9 @@ problems on the [GitHub issue tracker](https://github.com/muzsielod/Darkroom/iss
 When editing a slider, use the wheel or left/right to adjust it. Touch and trackball
 navigation are also supported where available. The viewer shows downsampled previews
 of DRK JPEGs in DCIM and immediate subfolders, newest first; reopen it to refresh.
-A missing JPEG end marker is reported as incomplete, but a marker does not prove a
+The **Delete** button removes the displayed developed DRK JPEG after confirmation; **No**
+is selected by default. It never targets the original camera JPEG. A missing JPEG end
+marker is reported as incomplete, but a marker does not prove a
 photo is undamaged. When all detected watched photos have finished, choose **Change
 film** on the watching screen (or press Delete to return to the carousel) and select
 another film without stopping the watcher. Newly detected photos then use that film.
