@@ -183,8 +183,9 @@ the batch. While a manual or watched photo is actively developing, Darkroom also
 Sony's camera power manager to suppress auto power-off (`APO/NO`), refreshes
 that request every 60 seconds, and requests normal power management (`APO/NORMAL`)
 when processing ends. This is a proprietary broadcast with no acknowledgement, so
-support and effectiveness must be confirmed on each camera and firmware. The screen
-dimmer only reduces app display brightness; it does not switch the camera panel off.
+support and effectiveness must be confirmed on each camera and firmware. The display
+is kept at its normal brightness during processing; the earlier two-minute dimming
+action was removed after it coincided with a camera restart during physical testing.
 Do not rely on unattended processing until the Sony ILCE-7 has passed a long-duration
 physical test with the camera's own power-save setting enabled.
 
