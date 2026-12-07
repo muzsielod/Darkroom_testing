@@ -258,7 +258,7 @@ public class ViewerActivity extends Activity {
         }
         final AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Delete developed photo?")
-            .setMessage("Delete " + target.getName() + "?\\n\\nThe original camera JPEG is not affected.")
+            .setMessage("Delete " + target.getName() + "?\n\nThe original camera JPEG is not affected.")
             .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     deleteDevelopedPhoto(target);
@@ -300,6 +300,7 @@ public class ViewerActivity extends Activity {
                     ui.post(new Runnable() {
                         public void run() {
                             if (!closed) {
+                                if (displayed == null && !photos.isEmpty()) showPhoto();
                                 status.setText("Cannot delete this photo. Check storage permissions.");
                                 updateViewerControls();
                             }
@@ -312,6 +313,7 @@ public class ViewerActivity extends Activity {
                     public void run() {
                         if (closed) return;
                         if (!deleted) {
+                            if (displayed == null && !photos.isEmpty()) showPhoto();
                             status.setText("Could not delete " + target.getName() + ".");
                             updateViewerControls();
                             return;
