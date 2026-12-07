@@ -4,6 +4,8 @@
 package org.darkroom;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Bundle;
@@ -70,6 +72,9 @@ public class ViewerActivity extends Activity {
         findViewById(R.id.viewer_next).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { step(1); }
         });
+        findViewById(R.id.viewer_delete).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { confirmDeleteCurrentPhoto(); }
+        });
         findViewById(R.id.viewer_back).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { finish(); }
         });
@@ -91,6 +96,7 @@ public class ViewerActivity extends Activity {
                         photos.addAll(scan.photos);
                         scanWarning = scan.failed ? " Some folders could not be read." : "";
                         if (photos.isEmpty()) {
+                            updateViewerControls();
                             title.setText("Developed photos");
                             status.setText(scan.failed ? "Could not read all photo folders." :
                                 "No developed photos found in DCIM.");
@@ -149,6 +155,7 @@ public class ViewerActivity extends Activity {
     }
 
     private void showPhoto() {
+        updateViewerControls();
         final File file = photos.get(index);
         final int request = ++generation;
         worker.getQueue().clear();
@@ -201,7 +208,7 @@ public class ViewerActivity extends Activity {
                         }
                         displayed = bitmap;
                         image.setImageBitmap(bitmap);
-                        status.setText((message == null ? "Wheel: previous / next. DELETE: back." : message)
+                        status.setText((message == null ? "Wheel: previous / next. Use Delete to remove this developed photo." : message)
                             + scanWarning);
                     }
                 });
@@ -224,6 +231,108 @@ public class ViewerActivity extends Activity {
         } finally {
             input.close();
         }
+    }
+
+    private void updateViewerControls() {
+        boolean hasPhotos = !photos.isEmpty();
+        View previous = findViewById(R.id.viewer_prev);
+        View next = findViewById(R.id.viewer_next);
+        View delete = findViewById(R.id.viewer_delete);
+        if (previous != null) previous.setEnabled(hasPhotos);
+        if (next != null) next.setEnabled(hasPhotos);
+        if (delete != null) delete.setEnabled(hasPhotos);
+    }
+
+    private boolean isDevelopedPhoto(File file) {
+        if (file == null || !file.isFile()) return false;
+        String name = file.getName().toLowerCase(Locale.US);
+        return name.startsWith("drk") && Pipeline.hasJpegExtension(name);
+    }
+
+    private void confirmDeleteCurrentPhoto() {
+        if (photos.isEmpty() || index < 0 || index >= photos.size()) return;
+        final File target = photos.get(index);
+        if (!isDevelopedPhoto(target)) {
+            status.setText("Only developed DRK JPEGs can be deleted from this viewer.");
+            return;
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Delete developed photo?")
+            .setMessage("Delete " + target.getName() + "?\n\nThe original camera JPEG is not affected.")
+            .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int which) {
+                    deleteDevelopedPhoto(target);
+                }
+            })
+            .setNegativeButton("No", null)
+            .create();
+        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
+            public void onShow(DialogInterface d) {
+                View no = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+                if (no != null) {
+                    no.setFocusable(true);
+                    no.setFocusableInTouchMode(true);
+                    no.requestFocus();
+                }
+            }
+        });
+        dialog.show();
+    }
+
+    private void deleteDevelopedPhoto(final File target) {
+        if (!photos.contains(target) || !isDevelopedPhoto(target)) {
+            status.setText("The developed photo is no longer available.");
+            updateViewerControls();
+            return;
+        }
+        status.setText("Deleting " + target.getName() + "...");
+        View delete = findViewById(R.id.viewer_delete);
+        if (delete != null) delete.setEnabled(false);
+        generation++;
+        worker.getQueue().clear();
+        worker.execute(new Runnable() {
+            public void run() {
+                final boolean deleted;
+                try {
+                    deleted = target.delete() || !target.exists();
+                } catch (SecurityException e) {
+                    Log.w("Darkroom", "Cannot delete developed photo " + target, e);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (!closed) {
+                                if (displayed == null && !photos.isEmpty()) showPhoto();
+                                status.setText("Cannot delete this photo. Check storage permissions.");
+                                updateViewerControls();
+                            }
+                        }
+                    });
+                    return;
+                }
+                if (closed) return;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (closed) return;
+                        if (!deleted) {
+                            if (displayed == null && !photos.isEmpty()) showPhoto();
+                            status.setText("Could not delete " + target.getName() + ".");
+                            updateViewerControls();
+                            return;
+                        }
+                        photos.remove(target);
+                        if (photos.isEmpty()) {
+                            index = 0;
+                            clearImage();
+                            title.setText("Developed photos");
+                            status.setText("No developed photos found in DCIM." + scanWarning);
+                            updateViewerControls();
+                        } else {
+                            if (index >= photos.size()) index = photos.size() - 1;
+                            showPhoto();
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void clearImage() {

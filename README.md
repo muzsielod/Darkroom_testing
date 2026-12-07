@@ -62,7 +62,9 @@ problems on the [GitHub issue tracker](https://github.com/muzsielod/Darkroom/iss
 When editing a slider, use the wheel or left/right to adjust it. Touch and trackball
 navigation are also supported where available. The viewer shows downsampled previews
 of DRK JPEGs in DCIM and immediate subfolders, newest first; reopen it to refresh.
-A missing JPEG end marker is reported as incomplete, but a marker does not prove a
+The **Delete** button removes the displayed developed DRK JPEG after confirmation; **No**
+is selected by default. It never targets the original camera JPEG. A missing JPEG end
+marker is reported as incomplete, but a marker does not prove a
 photo is undamaged. When all detected watched photos have finished, choose **Change
 film** on the watching screen (or press Delete to return to the carousel) and select
 another film without stopping the watcher. Newly detected photos then use that film.
@@ -179,9 +181,24 @@ process memory before another batch.
 
 The watcher holds a partial CPU wake lock even while idle or minimized. Stop watching
 or exit to release it and conserve battery. Manual development holds a wake lock for
-the batch. The screen may still turn off and camera power management may override it;
-processing through camera power saving is not guaranteed. A longer camera power-save
-timeout can reduce interruptions, but does not guarantee uninterrupted processing.
+the batch. While a manual or watched photo is actively developing, Darkroom also asks
+Sony's camera power manager to suppress auto power-off (`APO/NO`), refreshes
+that request every 60 seconds, and requests normal power management (`APO/NORMAL`)
+when processing ends. This is a proprietary broadcast with no acknowledgement, so
+support and effectiveness must be confirmed on each camera and firmware. The display
+stays at normal brightness unless the optional screen-off setting is enabled.
+
+The **Screen off during processing** option asks Android to approve Darkroom as a
+device administrator so it can request display sleep when a manual batch or watched
+photo starts. The request uses Android's device-policy lock operation, not a dimming
+overlay or global brightness change. The existing partial CPU wake lock and Sony
+`APO/NO` guard remain active during development. Darkroom refuses this mode when a
+secure screen lock is configured, to avoid requiring credentials to wake the camera.
+It is opt-in in Options and requires explicit approval in Android; uncheck it in
+Options to disable the feature and remove Darkroom's device-admin permission. Display-off
+and continued processing must still be confirmed on the ILCE-7 firmware; the API request
+does not prove that the camera honours it. Do not rely on unattended processing until
+the camera has passed a longer physical test with its own power-save setting enabled.
 
 Each development attempt runs in a separate short-lived process. The app waits for
 its result and process exit before starting another photo, so Android can reclaim

@@ -17,7 +17,6 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.animation.Animation;
 import android.view.animation.TranslateAnimation;
 import android.widget.AdapterView;
@@ -44,11 +43,12 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
     private static final int HOME = 0, SETTINGS = 1, WATCH = 2, BROWSE = 3, BUSY = 5;
+    private static final int REQUEST_SCREEN_OFF_ADMIN = 6412;
     private static final int[] WATCH_CONTROLS = { R.id.minimize, R.id.change_film, R.id.view_photos, R.id.recovery, R.id.stop, R.id.exit };
     private static final int[] SETTING_CONTROLS = {
         R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8
     };
-    private static final int[] SETTING_ACTIONS = { R.id.start, R.id.back, R.id.fullres, R.id.date_imprint };
+    private static final int[] SETTING_ACTIONS = { R.id.start, R.id.screen_off, R.id.back, R.id.fullres, R.id.date_imprint };
     private static final int[] BROWSE_ACTIONS = { R.id.next, R.id.view_photos, R.id.back };
     private static final int[] SLIDER_IDS = { R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8 };
     private static final int[] SLIDER_LABEL_IDS = { R.id.l0, R.id.l1, R.id.l2, R.id.l3, R.id.l4, R.id.l5, R.id.l6, R.id.l7, R.id.l8 };
@@ -66,17 +66,7 @@ public class MainActivity extends Activity {
     private static final String[] BW_FILTER_NAMES = { "Neutral", "Yellow", "Orange", "Red", "Green", "Blue" };
     private static final int WHITE = 0xFFFFFFFF, ORANGE = 0xFFFFB52E, GREEN = 0xFF66FF66;
 
-    private static final long PROCESSING_DIM_DELAY_MS = 2L * 60L * 1000L;
-    private static final float PROCESSING_DIM_BRIGHTNESS = 0.01f;
-    private boolean processingPowerSaverActive;
-    private boolean processingScreenDimmed;
-    private View processingDimOverlay;
-    private final Runnable dimProcessingScreen = new Runnable() {
-        public void run() {
-            if (!processingPowerSaverActive || !isBusy() || screen != BUSY || !hasWindowFocus()) return;
-            setProcessingScreenDimmed(true);
-        }
-    };
+    private boolean processingKeepScreenOn;
 
     private int screen = HOME;
     private File root, dir;
@@ -226,6 +216,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        SonyPowerGuard.restoreNormalIfIdle(this);
         root = new File(Environment.getExternalStorageDirectory(), "DCIM");
         dir = root;
         if (Build.VERSION.SDK_INT >= 23 && !hasStoragePermission()) {
@@ -259,11 +250,23 @@ public class MainActivity extends Activity {
         ui.post(refresh);
     }
 
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_SCREEN_OFF_ADMIN) return;
+        boolean enabled = resultCode == RESULT_OK
+                && ScreenOffController.isAdminActive(this)
+                && ScreenOffController.unavailableReason(this) == null;
+        Prefs.setScreenOffWhileProcessing(this, enabled);
+        if (!enabled) ScreenOffController.removeAdmin(this);
+        if (screen == SETTINGS) showSettings();
+        Toast.makeText(this, enabled
+                ? "Screen-off during processing enabled."
+                : "Screen-off during processing was not enabled.", Toast.LENGTH_LONG).show();
+    }
+
     @Override protected void onPause() {
-        ui.removeCallbacks(dimProcessingScreen);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setProcessingScreenDimmed(false);
-        processingPowerSaverActive = false;
+        processingKeepScreenOn = false;
         if (screen == BROWSE && queue == null) WatchService.resumeAfterBrowsing();
         if (queue != null) queue.clearListener(manualListener);
         if (diagnosticQueue != null) diagnosticQueue.clearListener(diagnosticListener);
@@ -277,67 +280,26 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * During development, keep Android's display timeout from suspending the camera.
-     * After two idle minutes, reduce the backlight to its minimum while retaining the
-     * screen-on flag and the processing services' independent partial CPU wake locks.
+     * Keep the app display awake during active development. Do not dim or cover the
+     * display: the previous two-minute dimmer coincided with a camera restart on ILCE-7.
+     * Sony auto-power-off suppression is handled independently by SonyPowerGuard.
      */
     private void syncProcessingPowerSaver() {
         boolean active = isBusy() && screen == BUSY && hasWindowFocus();
-        if (!active) {
-            ui.removeCallbacks(dimProcessingScreen);
+        if (active) {
+            if (!processingKeepScreenOn) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                processingKeepScreenOn = true;
+            }
+        } else if (processingKeepScreenOn) {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            setProcessingScreenDimmed(false);
-            processingPowerSaverActive = false;
-            return;
-        }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if (!processingPowerSaverActive) {
-            processingPowerSaverActive = true;
-            setProcessingScreenDimmed(false);
-            ui.removeCallbacks(dimProcessingScreen);
-            ui.postDelayed(dimProcessingScreen, PROCESSING_DIM_DELAY_MS);
+            processingKeepScreenOn = false;
         }
     }
 
     private void resetProcessingIdleTimer() {
-        if (!isBusy() || screen != BUSY || !hasWindowFocus()) return;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setProcessingScreenDimmed(false);
-        processingPowerSaverActive = true;
-        ui.removeCallbacks(dimProcessingScreen);
-        ui.postDelayed(dimProcessingScreen, PROCESSING_DIM_DELAY_MS);
-    }
-
-    private void setProcessingScreenDimmed(boolean dimmed) {
-        WindowManager.LayoutParams params = getWindow().getAttributes();
-        params.screenBrightness = dimmed ? PROCESSING_DIM_BRIGHTNESS
-            : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
-        getWindow().setAttributes(params);
-        if (dimmed) {
-            if (processingDimOverlay == null) {
-                View decor = getWindow().getDecorView();
-                if (decor instanceof ViewGroup) {
-                    View overlay = new View(this);
-                    overlay.setBackgroundColor(0xFF000000);
-                    overlay.setAlpha(0.96f);
-                    overlay.setClickable(false);
-                    overlay.setFocusable(false);
-                    overlay.setFocusableInTouchMode(false);
-                    overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    ((ViewGroup) decor).addView(overlay, new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                    processingDimOverlay = overlay;
-                }
-            }
-            processingScreenDimmed = true;
-        } else {
-            if (processingDimOverlay != null) {
-                if (processingDimOverlay.getParent() instanceof ViewGroup)
-                    ((ViewGroup) processingDimOverlay.getParent()).removeView(processingDimOverlay);
-                processingDimOverlay = null;
-            }
-            processingScreenDimmed = false;
-        }
+        // There is intentionally no screen-dimming timer in this camera-test build.
+        if (isBusy() && screen == BUSY && hasWindowFocus()) syncProcessingPowerSaver();
     }
 
     @Override public void onUserInteraction() {
@@ -349,10 +311,8 @@ public class MainActivity extends Activity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) syncProcessingPowerSaver();
         else {
-            ui.removeCallbacks(dimProcessingScreen);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            setProcessingScreenDimmed(false);
-            processingPowerSaverActive = false;
+            processingKeepScreenOn = false;
         }
     }
 
@@ -552,6 +512,54 @@ public class MainActivity extends Activity {
                 }
             }
         });
+
+        final CheckBox screenOff = (CheckBox) findViewById(R.id.screen_off);
+        final TextView screenOffHint = (TextView) findViewById(R.id.screen_off_hint);
+        final String unavailable = ScreenOffController.unavailableReason(this);
+        if (unavailable != null) {
+            Prefs.setScreenOffWhileProcessing(this, false);
+            ScreenOffController.removeAdmin(this);
+            screenOff.setChecked(false);
+            screenOff.setEnabled(false);
+            screenOffHint.setText(unavailable);
+        } else {
+            screenOff.setChecked(Prefs.screenOffWhileProcessing(this)
+                    && ScreenOffController.isAdminActive(this));
+            screenOffHint.setText("Requires Android approval. A PIN, pattern or password must not be configured.");
+            screenOff.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                public void onCheckedChanged(CompoundButton c, boolean enabled) {
+                    if (!enabled) {
+                        Prefs.setScreenOffWhileProcessing(MainActivity.this, false);
+                        ScreenOffController.removeAdmin(MainActivity.this);
+                        screenOffHint.setText("Screen-off control is disabled.");
+                        return;
+                    }
+                    String reason = ScreenOffController.unavailableReason(MainActivity.this);
+                    if (reason != null) {
+                        c.setOnCheckedChangeListener(null);
+                        c.setChecked(false);
+                        c.setOnCheckedChangeListener(this);
+                        Toast.makeText(MainActivity.this, reason, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (ScreenOffController.isAdminActive(MainActivity.this)) {
+                        Prefs.setScreenOffWhileProcessing(MainActivity.this, true);
+                        screenOffHint.setText("Enabled. The display will be switched off when a development attempt starts.");
+                        return;
+                    }
+                    c.setOnCheckedChangeListener(null);
+                    c.setChecked(false);
+                    c.setOnCheckedChangeListener(this);
+                    try {
+                        startActivityForResult(ScreenOffController.adminActivationIntent(MainActivity.this),
+                                REQUEST_SCREEN_OFF_ADMIN);
+                    } catch (RuntimeException e) {
+                        Toast.makeText(MainActivity.this, "Could not open device-admin approval: " + e.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }
     }
 
     private void refreshSliderLabel(int i) {
@@ -848,10 +856,8 @@ public class MainActivity extends Activity {
     }
 
     private void stopProcessingAndChooseFilm() {
-        ui.removeCallbacks(dimProcessingScreen);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setProcessingScreenDimmed(false);
-        processingPowerSaverActive = false;
+        processingKeepScreenOn = false;
         ui.removeCallbacks(startManualWhenPaused);
         manualStartPending = false;
         if (queue != null) {
