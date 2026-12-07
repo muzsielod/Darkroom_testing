@@ -6,18 +6,19 @@
         android:layout_height="wrap_content" android:text="Developed photos" android:textSize="16sp"/>
     <ImageView android:id="@+id/viewer_image" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter"
-        android:contentDescription="Developed photo"/>
+        android:contentDescription="Developed photo" android:focusable="true"
+        android:focusableInTouchMode="true" android:nextFocusDown="@id/viewer_prev"/>
     <TextView android:id="@+id/viewer_status" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:textSize="13sp"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal">
-        <Button android:id="@+id/viewer_prev" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/viewer_prev" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusRight="@id/viewer_next" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Previous"/>
-        <Button android:id="@+id/viewer_next" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/viewer_next" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusRight="@id/viewer_delete" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Next"/>
-        <Button android:id="@+id/viewer_delete" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/viewer_delete" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusRight="@id/viewer_back" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Delete"/>
-        <Button android:id="@+id/viewer_back" android:layout_width="0dp" android:layout_weight="1"
+        <Button android:id="@+id/viewer_back" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusLeft="@id/viewer_delete" android:nextFocusUp="@id/viewer_image" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Back"/>
     </LinearLayout>
 </LinearLayout>
