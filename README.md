@@ -179,9 +179,14 @@ process memory before another batch.
 
 The watcher holds a partial CPU wake lock even while idle or minimized. Stop watching
 or exit to release it and conserve battery. Manual development holds a wake lock for
-the batch. The screen may still turn off and camera power management may override it;
-processing through camera power saving is not guaranteed. A longer camera power-save
-timeout can reduce interruptions, but does not guarantee uninterrupted processing.
+the batch. While a manual or watched photo is actively developing, Darkroom also asks
+Sony's camera power manager to suppress auto power-off (`APO/NO`), refreshes
+that request every 60 seconds, and requests normal power management (`APO/NORMAL`)
+when processing ends. This is a proprietary broadcast with no acknowledgement, so
+support and effectiveness must be confirmed on each camera and firmware. The screen
+dimmer only reduces app display brightness; it does not switch the camera panel off.
+Do not rely on unattended processing until the Sony ILCE-7 has passed a long-duration
+physical test with the camera's own power-save setting enabled.
 
 Each development attempt runs in a separate short-lived process. The app waits for
 its result and process exit before starting another photo, so Android can reclaim
