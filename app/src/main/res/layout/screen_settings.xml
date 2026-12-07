@@ -53,25 +53,24 @@
         <Button android:id="@+id/start" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
             android:focusable="true" android:text="Start watching"/>
-        <Button android:id="@+id/back" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
-            android:focusable="true" android:text="Back"/>
-        <CheckBox android:id="@+id/fullres" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:focusable="true"
-            android:textSize="12sp" android:text="Full resolution"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textSize="10sp" android:paddingLeft="8dp" android:paddingBottom="4dp"
-            android:text="Off: 50% of source pixels (24 MP → 12 MP; APS-C 12 MP → 6 MP)."/>
-        <CheckBox android:id="@+id/date_imprint" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:focusable="true"
-            android:textSize="12sp" android:text="Date and time imprint"/>
         <CheckBox android:id="@+id/screen_off" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:focusable="true"
             android:textSize="12sp" android:text="Screen off during processing"/>
         <TextView android:id="@+id/screen_off_hint" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:textSize="10sp"
             android:paddingLeft="8dp" android:paddingBottom="4dp"
-            android:text="Optional Android device-admin permission. CPU processing remains awake."/>
+            android:text="Requires Android approval. A PIN, pattern or password must not be configured."/>
+        <Button android:id="@+id/back" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
+            android:focusable="true" android:text="Back"/>
+        <CheckBox android:id="@+id/fullres" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:focusable="true" android:textSize="12sp" android:text="Full resolution"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="10sp" android:paddingLeft="8dp" android:paddingBottom="4dp"
+            android:text="Off: 50% of source pixels (24 MP → 12 MP; APS-C 12 MP → 6 MP)."/>
+        <CheckBox android:id="@+id/date_imprint" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:focusable="true"
+            android:textSize="12sp" android:text="Date and time imprint"/>
     </LinearLayout>
     </ScrollView>
 </LinearLayout>
