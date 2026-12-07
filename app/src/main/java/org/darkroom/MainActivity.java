@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
     private static final int[] SETTING_CONTROLS = {
         R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8
     };
-    private static final int[] SETTING_ACTIONS = { R.id.start, R.id.back, R.id.fullres, R.id.date_imprint, R.id.screen_off };
+    private static final int[] SETTING_ACTIONS = { R.id.start, R.id.screen_off, R.id.back, R.id.fullres, R.id.date_imprint };
     private static final int[] BROWSE_ACTIONS = { R.id.next, R.id.view_photos, R.id.back };
     private static final int[] SLIDER_IDS = { R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8 };
     private static final int[] SLIDER_LABEL_IDS = { R.id.l0, R.id.l1, R.id.l2, R.id.l3, R.id.l4, R.id.l5, R.id.l6, R.id.l7, R.id.l8 };
