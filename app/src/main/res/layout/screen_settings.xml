@@ -53,13 +53,6 @@
         <Button android:id="@+id/start" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
             android:focusable="true" android:text="Start watching"/>
-        <CheckBox android:id="@+id/screen_off" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:focusable="true"
-            android:textSize="12sp" android:text="Screen off during processing"/>
-        <TextView android:id="@+id/screen_off_hint" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:textSize="10sp"
-            android:paddingLeft="8dp" android:paddingBottom="4dp"
-            android:text="Requires Android approval. A PIN, pattern or password must not be configured."/>
         <Button android:id="@+id/back" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
             android:focusable="true" android:text="Back"/>
