@@ -85,6 +85,7 @@ public class WatchService extends Service {
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         if (running) return START_STICKY;
+        SonyPowerGuard.restoreNormalIfIdle(this);
         running = true; stop = false; done = 0; percent = 0; last = ""; lastError = ""; info = "";
         active = this;
         styleWarning = "";
