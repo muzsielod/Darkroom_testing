@@ -794,8 +794,7 @@ public class MainActivity extends Activity {
 
     private void stopProcessingAndChooseFilm() {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setProcessingScreenDimmed(false);
-        processingPowerSaverActive = false;
+        processingKeepScreenOn = false;
         ui.removeCallbacks(startManualWhenPaused);
         manualStartPending = false;
         if (queue != null) {
