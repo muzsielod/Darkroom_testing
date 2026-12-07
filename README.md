@@ -189,19 +189,13 @@ the batch. While a manual or watched photo is actively developing, Darkroom also
 Sony's camera power manager to suppress auto power-off (`APO/NO`), refreshes
 that request every 60 seconds, and requests normal power management (`APO/NORMAL`)
 when processing ends. This is a proprietary broadcast with no acknowledgement, so
-support and effectiveness must be confirmed on each camera and firmware. Darkroom requests display sleep automatically when a manual batch or watched photo
-starts. Android requires explicit device-admin approval, which Darkroom requests on
-launch until it is granted; there is no separate in-app switch. The request uses
-Android's device-policy lock operation, not a dimming overlay or global brightness
-change. The existing partial CPU wake lock and Sony `APO/NO` guard remain active during
-development. This uses the device-policy `lockNow()` operation supported by older
-Android releases as well as newer ones; it does not depend on Android 4.1's secure-lock
-query. A secure PIN, pattern or password could still be required when waking the camera,
-so do not configure one on the camera while using automatic screen-off. Approval can be
-revoked from Android's device-administrator settings. Display-off and continued
-processing must still be confirmed on ILCE-7 firmware; the API request does not prove
-that the camera honours it. Do not rely on unattended processing until the camera has
-passed a longer physical test with its own power-save setting enabled.
+support and effectiveness must be confirmed on each camera and firmware. Darkroom
+keeps the CPU awake with a partial wake lock during watched and manual processing,
+and holds the Sony `APO/NO` guard while each photo is actively developing. It restores
+normal Sony power management (`APO/NORMAL`) when processing ends. The camera's own
+one-minute power-saving setting can then turn the camera/display off; no Android
+screen-lock or device-administrator permission is requested. The Sony broadcast has no
+acknowledgement, so support and effectiveness must still be confirmed on the ILCE-7.
 
 Each development attempt runs in a separate short-lived process. The app waits for
 its result and process exit before starting another photo, so Android can reclaim

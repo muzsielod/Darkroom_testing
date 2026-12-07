@@ -15,13 +15,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".ViewerActivity" android:label="Developed photos"/>
-        <receiver android:name=".DarkroomDeviceAdminReceiver"
-            android:label="Darkroom screen-off control"
-            android:permission="android.permission.BIND_DEVICE_ADMIN"
-            android:exported="true">
-            <meta-data android:name="android.app.device_admin" android:resource="@xml/darkroom_device_admin"/>
-            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/></intent-filter>
-        </receiver>
         <service android:name=".WatchService"/>
         <service android:name=".DevelopWorkerService" android:process=":develop"
             android:exported="false"/>

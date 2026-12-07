@@ -556,7 +556,6 @@ public class WatchService extends Service {
     private File developAttempt(File file, FilmStock stock, DevelopSettings settings,
             long generation, long pauseGeneration, int attempt) throws IOException, InterruptedException {
         SonyPowerGuard.Lease powerGuard = SonyPowerGuard.acquire(this, "watched photo " + file.getName());
-        ScreenOffController.turnOffDuringProcessing(this, "watched photo " + file.getName());
         try {
             if (watchLog != null && !trace("POWER_GUARD requested: Sony automatic power-off suppression for "
                     + file.getName()))
