@@ -5,6 +5,7 @@ package org.darkroom;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -43,11 +44,12 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
     private static final int HOME = 0, SETTINGS = 1, WATCH = 2, BROWSE = 3, BUSY = 5;
+    private static final int REQUEST_SCREEN_OFF_ADMIN = 6412;
     private static final int[] WATCH_CONTROLS = { R.id.minimize, R.id.change_film, R.id.view_photos, R.id.recovery, R.id.stop, R.id.exit };
     private static final int[] SETTING_CONTROLS = {
         R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8
     };
-    private static final int[] SETTING_ACTIONS = { R.id.start, R.id.back, R.id.fullres, R.id.date_imprint };
+    private static final int[] SETTING_ACTIONS = { R.id.start, R.id.back, R.id.fullres, R.id.date_imprint, R.id.screen_off };
     private static final int[] BROWSE_ACTIONS = { R.id.next, R.id.view_photos, R.id.back };
     private static final int[] SLIDER_IDS = { R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8 };
     private static final int[] SLIDER_LABEL_IDS = { R.id.l0, R.id.l1, R.id.l2, R.id.l3, R.id.l4, R.id.l5, R.id.l6, R.id.l7, R.id.l8 };
@@ -247,6 +249,20 @@ public class MainActivity extends Activity {
         if (manualStartPending) ui.post(startManualWhenPaused);
         ui.removeCallbacks(refresh);
         ui.post(refresh);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_SCREEN_OFF_ADMIN) return;
+        boolean enabled = resultCode == RESULT_OK
+                && ScreenOffController.isAdminActive(this)
+                && ScreenOffController.unavailableReason(this) == null;
+        Prefs.setScreenOffWhileProcessing(this, enabled);
+        if (!enabled) ScreenOffController.removeAdmin(this);
+        if (screen == SETTINGS) showSettings();
+        Toast.makeText(this, enabled
+                ? "Screen-off during processing enabled."
+                : "Screen-off during processing was not enabled.", Toast.LENGTH_LONG).show();
     }
 
     @Override protected void onPause() {
@@ -497,6 +513,54 @@ public class MainActivity extends Activity {
                 }
             }
         });
+
+        final CheckBox screenOff = (CheckBox) findViewById(R.id.screen_off);
+        final TextView screenOffHint = (TextView) findViewById(R.id.screen_off_hint);
+        final String unavailable = ScreenOffController.unavailableReason(this);
+        if (unavailable != null) {
+            Prefs.setScreenOffWhileProcessing(this, false);
+            ScreenOffController.removeAdmin(this);
+            screenOff.setChecked(false);
+            screenOff.setEnabled(false);
+            screenOffHint.setText(unavailable);
+        } else {
+            screenOff.setChecked(Prefs.screenOffWhileProcessing(this)
+                    && ScreenOffController.isAdminActive(this));
+            screenOffHint.setText("Requires approval for Darkroom to turn the display off. No PIN or screen lock may be configured.");
+            screenOff.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                public void onCheckedChanged(CompoundButton c, boolean enabled) {
+                    if (!enabled) {
+                        Prefs.setScreenOffWhileProcessing(MainActivity.this, false);
+                        ScreenOffController.removeAdmin(MainActivity.this);
+                        screenOffHint.setText("Screen-off control is disabled.");
+                        return;
+                    }
+                    String reason = ScreenOffController.unavailableReason(MainActivity.this);
+                    if (reason != null) {
+                        c.setOnCheckedChangeListener(null);
+                        c.setChecked(false);
+                        c.setOnCheckedChangeListener(this);
+                        Toast.makeText(MainActivity.this, reason, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (ScreenOffController.isAdminActive(MainActivity.this)) {
+                        Prefs.setScreenOffWhileProcessing(MainActivity.this, true);
+                        screenOffHint.setText("Enabled. The display will be switched off when a development attempt starts.");
+                        return;
+                    }
+                    c.setOnCheckedChangeListener(null);
+                    c.setChecked(false);
+                    c.setOnCheckedChangeListener(this);
+                    try {
+                        startActivityForResult(ScreenOffController.adminActivationIntent(MainActivity.this),
+                                REQUEST_SCREEN_OFF_ADMIN);
+                    } catch (RuntimeException e) {
+                        Toast.makeText(MainActivity.this, "Could not open device-admin approval: " + e.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }
     }
 
     private void refreshSliderLabel(int i) {
