@@ -17,7 +17,8 @@ package org.darkroom;
  * back as a chroma-only correction. Half resolution makes it about 6x cheaper, and costs nothing
  * visible because the JPEG output stores chroma at half resolution anyway.
  */
-public class FilmLook {\n
+public class FilmLook {
+
     // Optional native acceleration. The Java implementation remains the compatibility fallback.
     private static volatile boolean nativeAvailable;
     static {
