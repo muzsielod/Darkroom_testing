@@ -150,7 +150,16 @@ static inline int grain_sample(int x, int verticalWeight,
         weightX[x], verticalWeight);
 }
 static inline void fill_lattice(int *row, int width, int y, int seed) {
-    for (int x = 0; x < width; ++x) row[x] = noise_value(x, y, seed);
+    const uint32_t yTerm = (uint32_t)y * NOISE_Y_STEP;
+    const uint32_t yOffsetTerm = yTerm + NOISE_Y_OFFSET;
+    const uint32_t seedTerm = (uint32_t)seed;
+    const uint32_t ySeedBase = yTerm ^ seedTerm;
+    const uint32_t ySeedOffsetBase = yOffsetTerm ^ seedTerm;
+    uint32_t xTerm = 0U;
+    for (int x = 0; x < width; ++x) {
+        row[x] = noise_value_from_bases(xTerm, ySeedBase, ySeedOffsetBase);
+        xTerm += NOISE_X_STEP;
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL
