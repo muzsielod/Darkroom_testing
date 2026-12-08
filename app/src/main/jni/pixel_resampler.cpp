@@ -150,3 +150,200 @@ Java_org_darkroom_PixelResampler_nativeResampleRows(JNIEnv *env, jclass,
         throw_illegal_argument(env, "Resampling plan does not match the requested source row window");
     }
 }
+
+
+/* Two-pass separable area resampling.
+ * Horizontal weighted sums are retained as doubles (not quantised to 8-bit), then
+ * vertically accumulated. This is mathematically the same rectangular area filter,
+ * while reducing per-output-pixel sample visits from Nx*Ny to Nx+Ny.
+ */
+struct ResampleRgb {
+    double red;
+    double green;
+    double blue;
+};
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass,
+        jintArray sourceArray, jint sourceWidth, jint sourceHeight,
+        jint sourceTop, jint sourceRowCount,
+        jintArray outputArray, jint outputWidth, jint outputTop,
+        jint outputRows, jint outputHeight,
+        jintArray xFirstArray, jintArray xLimitArray, jdoubleArray xWeightsArray,
+        jdoubleArray xWeightSumsArray, jint xStride,
+        jintArray yFirstArray, jintArray yLimitArray, jdoubleArray yWeightsArray,
+        jdoubleArray yWeightSumsArray, jint yStride) {
+
+    if (!sourceArray || !outputArray || !xFirstArray || !xLimitArray
+            || !xWeightsArray || !xWeightSumsArray
+            || !yFirstArray || !yLimitArray || !yWeightsArray || !yWeightSumsArray
+            || sourceWidth <= 0 || sourceHeight <= 0 || outputWidth <= 0 || outputHeight <= 0
+            || sourceTop < 0 || sourceRowCount < 0
+            || (int64_t)sourceTop + sourceRowCount > sourceHeight
+            || outputTop < 0 || outputRows < 0
+            || (int64_t)outputTop + outputRows > outputHeight
+            || xStride <= 0 || yStride <= 0) {
+        throw_illegal_argument(env, "Invalid native separable resampling arguments");
+        return;
+    }
+    if (outputRows == 0) return;
+
+    const int64_t requiredSource = (int64_t)sourceWidth * sourceRowCount;
+    const int64_t requiredOutput = (int64_t)outputWidth * outputRows;
+    const int64_t requiredScratch = (int64_t)sourceRowCount * outputWidth;
+    const int64_t requiredXWeights = (int64_t)outputWidth * xStride;
+    const int64_t requiredYWeights = (int64_t)outputHeight * yStride;
+    if (requiredSource > env->GetArrayLength(sourceArray)
+            || requiredOutput > env->GetArrayLength(outputArray)
+            || requiredScratch < 0
+            || (uint64_t)requiredScratch > (uint64_t)(~(size_t)0) / sizeof(ResampleRgb)
+            || outputWidth > env->GetArrayLength(xFirstArray)
+            || outputWidth > env->GetArrayLength(xLimitArray)
+            || requiredXWeights > env->GetArrayLength(xWeightsArray)
+            || outputWidth > env->GetArrayLength(xWeightSumsArray)
+            || outputHeight > env->GetArrayLength(yFirstArray)
+            || outputHeight > env->GetArrayLength(yLimitArray)
+            || requiredYWeights > env->GetArrayLength(yWeightsArray)
+            || outputHeight > env->GetArrayLength(yWeightSumsArray)) {
+        throw_illegal_argument(env, "Native separable resampling arrays are too small");
+        return;
+    }
+
+    jint *source = env->GetIntArrayElements(sourceArray, 0);
+    jint *output = env->GetIntArrayElements(outputArray, 0);
+    jint *xFirst = env->GetIntArrayElements(xFirstArray, 0);
+    jint *xLimit = env->GetIntArrayElements(xLimitArray, 0);
+    jdouble *xWeights = env->GetDoubleArrayElements(xWeightsArray, 0);
+    jdouble *xWeightSums = env->GetDoubleArrayElements(xWeightSumsArray, 0);
+    jint *yFirst = env->GetIntArrayElements(yFirstArray, 0);
+    jint *yLimit = env->GetIntArrayElements(yLimitArray, 0);
+    jdouble *yWeights = env->GetDoubleArrayElements(yWeightsArray, 0);
+    jdouble *yWeightSums = env->GetDoubleArrayElements(yWeightSumsArray, 0);
+
+    if (env->ExceptionCheck() || !source || !output || !xFirst || !xLimit
+            || !xWeights || !xWeightSums || !yFirst || !yLimit
+            || !yWeights || !yWeightSums) {
+        if (source) env->ReleaseIntArrayElements(sourceArray, source, JNI_ABORT);
+        if (output) env->ReleaseIntArrayElements(outputArray, output, 0);
+        if (xFirst) env->ReleaseIntArrayElements(xFirstArray, xFirst, JNI_ABORT);
+        if (xLimit) env->ReleaseIntArrayElements(xLimitArray, xLimit, JNI_ABORT);
+        if (xWeights) env->ReleaseDoubleArrayElements(xWeightsArray, xWeights, JNI_ABORT);
+        if (xWeightSums) env->ReleaseDoubleArrayElements(xWeightSumsArray, xWeightSums, JNI_ABORT);
+        if (yFirst) env->ReleaseIntArrayElements(yFirstArray, yFirst, JNI_ABORT);
+        if (yLimit) env->ReleaseIntArrayElements(yLimitArray, yLimit, JNI_ABORT);
+        if (yWeights) env->ReleaseDoubleArrayElements(yWeightsArray, yWeights, JNI_ABORT);
+        if (yWeightSums) env->ReleaseDoubleArrayElements(yWeightSumsArray, yWeightSums, JNI_ABORT);
+        throw_out_of_memory(env, "Could not access native separable resampling buffers");
+        return;
+    }
+
+    ResampleRgb *horizontal = (ResampleRgb*)malloc((size_t)requiredScratch * sizeof(ResampleRgb));
+    if (!horizontal) {
+        env->ReleaseIntArrayElements(sourceArray, source, JNI_ABORT);
+        env->ReleaseIntArrayElements(outputArray, output, 0);
+        env->ReleaseIntArrayElements(xFirstArray, xFirst, JNI_ABORT);
+        env->ReleaseIntArrayElements(xLimitArray, xLimit, JNI_ABORT);
+        env->ReleaseDoubleArrayElements(xWeightsArray, xWeights, JNI_ABORT);
+        env->ReleaseDoubleArrayElements(xWeightSumsArray, xWeightSums, JNI_ABORT);
+        env->ReleaseIntArrayElements(yFirstArray, yFirst, JNI_ABORT);
+        env->ReleaseIntArrayElements(yLimitArray, yLimit, JNI_ABORT);
+        env->ReleaseDoubleArrayElements(yWeightsArray, yWeights, JNI_ABORT);
+        env->ReleaseDoubleArrayElements(yWeightSumsArray, yWeightSums, JNI_ABORT);
+        throw_out_of_memory(env, "Native separable resampler scratch allocation failed");
+        return;
+    }
+
+    int invalidPlan = 0;
+
+    /* Pass 1: horizontally integrate each available source row exactly once. */
+    for (jint localY = 0; localY < sourceRowCount && !invalidPlan; ++localY) {
+        const jint *sourceRow = source + (size_t)localY * sourceWidth;
+        ResampleRgb *horizontalRow = horizontal + (size_t)localY * outputWidth;
+        for (jint ox = 0; ox < outputWidth; ++ox) {
+            const jint sx0 = xFirst[ox];
+            const jint sx1 = xLimit[ox];
+            const jint xWeightBase = ox * xStride;
+            if (sx0 < 0 || sx1 <= sx0 || sx1 > sourceWidth) {
+                invalidPlan = 1;
+                break;
+            }
+
+            double red = 0.0, green = 0.0, blue = 0.0;
+            for (jint sx = sx0; sx < sx1; ++sx) {
+                const double weight = xWeights[xWeightBase + sx - sx0];
+                const uint32_t pixel = (uint32_t)sourceRow[sx];
+                red += ((pixel >> 16) & 255U) * weight;
+                green += ((pixel >> 8) & 255U) * weight;
+                blue += (pixel & 255U) * weight;
+            }
+            horizontalRow[ox].red = red;
+            horizontalRow[ox].green = green;
+            horizontalRow[ox].blue = blue;
+        }
+    }
+
+    /* Pass 2: vertically integrate the cached horizontal sums for each requested output row. */
+    for (jint oy = outputTop; oy < outputTop + outputRows && !invalidPlan; ++oy) {
+        const jint sy0 = yFirst[oy];
+        const jint sy1 = yLimit[oy];
+        const jint yWeightBase = oy * yStride;
+        const double verticalTotal = yWeightSums[oy];
+        const jint outRow = (oy - outputTop) * outputWidth;
+        if (sy0 < 0 || sy1 <= sy0 || sy1 > sourceHeight || !(verticalTotal > 0.0)) {
+            invalidPlan = 1;
+            break;
+        }
+
+        for (jint ox = 0; ox < outputWidth; ++ox) {
+            const double horizontalTotal = xWeightSums[ox];
+            const double total = horizontalTotal * verticalTotal;
+            if (!(horizontalTotal > 0.0) || !(total > 0.0)) {
+                invalidPlan = 1;
+                break;
+            }
+
+            double red = 0.0, green = 0.0, blue = 0.0;
+            for (jint sy = sy0; sy < sy1; ++sy) {
+                const jint localY = sy - sourceTop;
+                if (localY < 0 || localY >= sourceRowCount) {
+                    invalidPlan = 1;
+                    break;
+                }
+                const double weight = yWeights[yWeightBase + sy - sy0];
+                const ResampleRgb &sample =
+                    horizontal[(size_t)localY * outputWidth + ox];
+                red += sample.red * weight;
+                green += sample.green * weight;
+                blue += sample.blue * weight;
+            }
+            if (invalidPlan) break;
+
+            // Positive channel values: truncation after +0.5 matches Java Math.round.
+            jint r = (jint)(red / total + 0.5);
+            jint g = (jint)(green / total + 0.5);
+            jint b = (jint)(blue / total + 0.5);
+            if (r < 0) r = 0; else if (r > 255) r = 255;
+            if (g < 0) g = 0; else if (g > 255) g = 255;
+            if (b < 0) b = 0; else if (b > 255) b = 255;
+            output[outRow + ox] = (jint)(0xff000000U
+                | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
+        }
+    }
+
+    free(horizontal);
+    env->ReleaseIntArrayElements(sourceArray, source, JNI_ABORT);
+    env->ReleaseIntArrayElements(outputArray, output, 0);
+    env->ReleaseIntArrayElements(xFirstArray, xFirst, JNI_ABORT);
+    env->ReleaseIntArrayElements(xLimitArray, xLimit, JNI_ABORT);
+    env->ReleaseDoubleArrayElements(xWeightsArray, xWeights, JNI_ABORT);
+    env->ReleaseDoubleArrayElements(xWeightSumsArray, xWeightSums, JNI_ABORT);
+    env->ReleaseIntArrayElements(yFirstArray, yFirst, JNI_ABORT);
+    env->ReleaseIntArrayElements(yLimitArray, yLimit, JNI_ABORT);
+    env->ReleaseDoubleArrayElements(yWeightsArray, yWeights, JNI_ABORT);
+    env->ReleaseDoubleArrayElements(yWeightSumsArray, yWeightSums, JNI_ABORT);
+
+    if (invalidPlan) {
+        throw_illegal_argument(env,
+            "Separable resampling plan does not match the requested source row window");
+    }
+}
