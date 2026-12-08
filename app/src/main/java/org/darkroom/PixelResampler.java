@@ -219,7 +219,9 @@ final class PixelResampler {
             int[] actual = new int[expected.length];
             int top = 0;
             while (top < outputHeight) {
-                int rows = Math.min(outputHeight - top, 1 + ((top + test) % 3));
+                int rows = test >= sizes.length - 2
+                    ? Math.min(outputHeight - top, 64)
+                    : Math.min(outputHeight - top, 1 + ((top + test) % 3));
                 double yScale = sourceHeight / (double) outputHeight;
                 int sourceTop = (int) Math.floor(top * yScale);
                 int sourceBottom = Math.min(sourceHeight,
@@ -295,9 +297,68 @@ final class PixelResampler {
                 System.arraycopy(outputStrip, 0, actual, top * outputWidth, outputStrip.length);
                 top += rows;
             }
+            // The ring cache must be pixel-identical to the earlier full-scratch
+            // separable implementation. Separately, retain the established <=1 LSB
+            // comparison against the original direct-area algorithm.
+            int[] separableExpected = separableAreaReference(source, sourceWidth,
+                sourceHeight, plan);
+            if (!Arrays.equals(separableExpected, actual)) return false;
             if (!withinOneCodeValue(expected, actual)) return false;
         }
         return true;
+    }
+
+    /** Exact reference for the previous full-buffer two-pass separable calculation. */
+    private static int[] separableAreaReference(int[] source, int sourceWidth, int sourceHeight,
+            Plan plan) {
+        final int outputWidth = plan.outputWidth;
+        final int outputHeight = plan.outputHeight;
+        final AxisMap x = plan.horizontal;
+        final AxisMap y = plan.vertical;
+        final double[] horizontal = new double[sourceHeight * outputWidth * 3];
+
+        for (int sy = 0; sy < sourceHeight; sy++) {
+            final int sourceRow = sy * sourceWidth;
+            final int horizontalRow = sy * outputWidth * 3;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double red = 0.0, green = 0.0, blue = 0.0;
+                final int weightBase = ox * x.stride;
+                for (int sx = x.first[ox]; sx < x.limit[ox]; sx++) {
+                    final double weight = x.weights[weightBase + sx - x.first[ox]];
+                    final int pixel = source[sourceRow + sx];
+                    red += ((pixel >>> 16) & 255) * weight;
+                    green += ((pixel >>> 8) & 255) * weight;
+                    blue += (pixel & 255) * weight;
+                }
+                final int index = horizontalRow + ox * 3;
+                horizontal[index] = red;
+                horizontal[index + 1] = green;
+                horizontal[index + 2] = blue;
+            }
+        }
+
+        final int[] output = new int[outputWidth * outputHeight];
+        for (int oy = 0; oy < outputHeight; oy++) {
+            final int weightBase = oy * y.stride;
+            final int outputRow = oy * outputWidth;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double red = 0.0, green = 0.0, blue = 0.0;
+                for (int sy = y.first[oy]; sy < y.limit[oy]; sy++) {
+                    final double weight = y.weights[weightBase + sy - y.first[oy]];
+                    final int index = (sy * outputWidth + ox) * 3;
+                    red += horizontal[index] * weight;
+                    green += horizontal[index + 1] * weight;
+                    blue += horizontal[index + 2] * weight;
+                }
+                final double total = x.weightSums[ox] * y.weightSums[oy];
+                final int red8 = clamp((int) Math.round(red / total));
+                final int green8 = clamp((int) Math.round(green / total));
+                final int blue8 = clamp((int) Math.round(blue / total));
+                output[outputRow + ox] = 0xff000000
+                    | (red8 << 16) | (green8 << 8) | blue8;
+            }
+        }
+        return output;
     }
 
     private static boolean withinOneCodeValue(int[] expected, int[] actual) {
