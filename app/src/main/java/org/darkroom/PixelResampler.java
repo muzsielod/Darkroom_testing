@@ -3,6 +3,8 @@
  * Licensed under the GNU General Public License version 2 or later. See LICENSE. */
 package org.darkroom;
 
+import java.util.Arrays;
+
 /**
  * Area resampling helpers used by the strip-based half-pixel-count export path.
  *
@@ -13,15 +15,23 @@ package org.darkroom;
 final class PixelResampler {
     private static final double HALF_PIXEL_SCALE = 1.0 / Math.sqrt(2.0);
     private static volatile boolean nativeAvailable;
+    private static volatile String backend = "java_library_unavailable";
 
     static {
         try {
             // FilmLook uses this same library. Loading it here makes the resampler available
             // before FilmLook is constructed, without introducing another native library.
             System.loadLibrary("darkroom_film");
-            nativeAvailable = true;
+            if (validateNativeKernel()) {
+                nativeAvailable = true;
+                backend = "native_cpp";
+            } else {
+                nativeAvailable = false;
+                backend = "java_fallback_validation";
+            }
         } catch (UnsatisfiedLinkError unavailable) {
             nativeAvailable = false;
+            backend = "java_fallback_missing_symbol";
         }
     }
 
@@ -123,6 +133,7 @@ final class PixelResampler {
             } catch (UnsatisfiedLinkError unavailable) {
                 // A stale or incomplete native library must not make photo development fail.
                 nativeAvailable = false;
+                backend = "java_fallback_missing_symbol";
             }
         }
 
@@ -131,7 +142,61 @@ final class PixelResampler {
     }
 
     static String backendName() {
-        return nativeAvailable ? "native_cpp" : "java";
+        return backend;
+    }
+
+    /**
+     * Small deterministic device-side equivalence test. It exercises irregular dimensions
+     * and strip windows before the native kernel is allowed to process a real photograph.
+     * A mismatch disables native acceleration for the whole process.
+     */
+    private static boolean validateNativeKernel() {
+        final int[][] sizes = {
+            { 7, 5 }, { 13, 11 }, { 31, 23 }, { 48, 37 }
+        };
+        int random = 0x51a7c3d9;
+        for (int test = 0; test < sizes.length; test++) {
+            int sourceWidth = sizes[test][0];
+            int sourceHeight = sizes[test][1];
+            int outputWidth = halfDimension(sourceWidth);
+            int outputHeight = halfDimension(sourceHeight);
+            int[] source = new int[sourceWidth * sourceHeight];
+            for (int i = 0; i < source.length; i++) {
+                random = random * 1664525 + 1013904223;
+                source[i] = random | 0xff000000;
+            }
+
+            Plan plan = new Plan(sourceWidth, sourceHeight, outputWidth, outputHeight);
+            int[] expected = new int[outputWidth * outputHeight];
+            resampleRowsJava(source, sourceWidth, sourceHeight, 0, sourceHeight,
+                expected, outputWidth, 0, outputHeight, outputHeight, plan);
+
+            int[] actual = new int[expected.length];
+            int top = 0;
+            while (top < outputHeight) {
+                int rows = Math.min(outputHeight - top, 1 + ((top + test) % 3));
+                double yScale = sourceHeight / (double) outputHeight;
+                int sourceTop = (int) Math.floor(top * yScale);
+                int sourceBottom = Math.min(sourceHeight,
+                    (int) Math.ceil((top + rows) * yScale));
+                int sourceRowsCount = sourceBottom - sourceTop;
+                int[] sourceStrip = new int[sourceWidth * sourceRowsCount];
+                System.arraycopy(source, sourceTop * sourceWidth, sourceStrip,
+                    0, sourceStrip.length);
+                int[] outputStrip = new int[outputWidth * rows];
+
+                nativeResampleRows(sourceStrip, sourceWidth, sourceHeight,
+                    sourceTop, sourceRowsCount, outputStrip, outputWidth, top, rows,
+                    outputHeight, plan.horizontal.first, plan.horizontal.limit,
+                    plan.horizontal.weights, plan.horizontal.stride,
+                    plan.vertical.first, plan.vertical.limit,
+                    plan.vertical.weights, plan.vertical.stride);
+                System.arraycopy(outputStrip, 0, actual, top * outputWidth, outputStrip.length);
+                top += rows;
+            }
+            if (!Arrays.equals(expected, actual)) return false;
+        }
+        return true;
     }
 
     private static void validateArguments(int[] source, int sourceWidth, int sourceHeight,
