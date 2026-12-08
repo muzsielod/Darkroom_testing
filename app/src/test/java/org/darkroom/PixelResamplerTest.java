@@ -143,8 +143,10 @@ public class PixelResamplerTest {
                     (int) Math.ceil((top + rows) * (sourceHeight / (double) outputHeight)));
                 int[] strip = new int[sourceWidth * (sourceBottom - sourceTop)];
                 System.arraycopy(source, sourceTop * sourceWidth, strip, 0, strip.length);
+                int[] outputStrip = new int[outputWidth * rows];
                 PixelResampler.resampleRows(strip, sourceWidth, sourceHeight, sourceTop,
-                    sourceBottom - sourceTop, actual, outputWidth, top, rows, outputHeight, plan);
+                    sourceBottom - sourceTop, outputStrip, outputWidth, top, rows, outputHeight, plan);
+                System.arraycopy(outputStrip, 0, actual, top * outputWidth, outputStrip.length);
                 top += rows;
             }
             assertArrayEquals("trial " + trial + " dimensions " + sourceWidth + "x" + sourceHeight
