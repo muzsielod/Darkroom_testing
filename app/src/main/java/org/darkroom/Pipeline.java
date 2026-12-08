@@ -153,16 +153,16 @@ public class Pipeline {
                 public int height() { return sourceHeight; }
                 public void readRows(int top, int rows, int[] pixels) throws IOException {
                     Rect rect = new Rect(0, top, sourceWidth, top + rows);
-                    Bitmap strip = dec.decodeRegion(rect, opts);
-                    if (strip == null || strip.getWidth() != sourceWidth || strip.getHeight() != rows) {
-                        if (strip != null) strip.recycle();
-                        throw new IOException("Decode failed");
-                    }
                     long decodeStarted = SystemClock.elapsedRealtime();
+                    Bitmap strip = null;
                     try {
+                        strip = dec.decodeRegion(rect, opts);
+                        if (strip == null || strip.getWidth() != sourceWidth || strip.getHeight() != rows) {
+                            throw new IOException("Decode failed");
+                        }
                         strip.getPixels(pixels, 0, sourceWidth, 0, 0, sourceWidth, rows);
                     } finally {
-                        strip.recycle();
+                        if (strip != null) strip.recycle();
                         timings.decodeMs += SystemClock.elapsedRealtime() - decodeStarted;
                     }
                 }
