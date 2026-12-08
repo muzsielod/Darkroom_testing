@@ -282,10 +282,19 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             break;
         }
 
+        /* The vertical support is contiguous. Advance a ring slot rather than doing
+           integer modulo for every row (or, worse, for every output pixel on ARM32). */
+        const jint firstSlot = sy0 % ringRows;
+        jint cacheSlot = firstSlot;
+
         /* Fill cache rows that are not already available from the preceding output row. */
         for (jint sy = sy0; sy < sy1 && !invalidPlan; ++sy) {
-            const jint slot = sy % ringRows;
-            if (cachedSourceRows[slot] == sy) continue;
+            const jint slot = cacheSlot;
+            if (cachedSourceRows[slot] == sy) {
+                ++cacheSlot;
+                if (cacheSlot == ringRows) cacheSlot = 0;
+                continue;
+            }
 
             const jint localY = sy - sourceTop;
             if (localY < 0 || localY >= sourceRowCount) {
@@ -317,11 +326,14 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 horizontalRow[ox].blue = blue;
             }
             if (!invalidPlan) cachedSourceRows[slot] = sy;
+            ++cacheSlot;
+            if (cacheSlot == ringRows) cacheSlot = 0;
         }
         if (invalidPlan) break;
 
         /* Same vertical multiplication and accumulation order as the full-buffer version. */
         for (jint ox = 0; ox < outputWidth; ++ox) {
+            jint slot = firstSlot;
             const double horizontalTotal = xWeightSums[ox];
             const double total = horizontalTotal * verticalTotal;
             if (!(horizontalTotal > 0.0) || !(total > 0.0)) {
@@ -331,7 +343,6 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
 
             double red = 0.0, green = 0.0, blue = 0.0;
             for (jint sy = sy0; sy < sy1; ++sy) {
-                const jint slot = sy % ringRows;
                 if (cachedSourceRows[slot] != sy) {
                     invalidPlan = 1;
                     break;
@@ -342,6 +353,8 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 red += sample.red * weight;
                 green += sample.green * weight;
                 blue += sample.blue * weight;
+                ++slot;
+                if (slot == ringRows) slot = 0;
             }
             if (invalidPlan) break;
 
