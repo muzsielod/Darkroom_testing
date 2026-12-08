@@ -194,6 +194,89 @@ public class PixelResamplerTest {
         return output;
     }
 
+    @Test public void separableAreaPassesMatchDirectAreaWithinOneCodeValue() {
+        Random random = new Random(0x2d19a6b3);
+        for (int trial = 0; trial < 400; trial++) {
+            int sourceWidth = 1 + random.nextInt(35);
+            int sourceHeight = 1 + random.nextInt(29);
+            int outputWidth = PixelResampler.halfDimension(sourceWidth);
+            int outputHeight = PixelResampler.halfDimension(sourceHeight);
+            int[] source = new int[sourceWidth * sourceHeight];
+            for (int i = 0; i < source.length; i++) {
+                source[i] = random.nextInt() | 0xff000000;
+            }
+
+            PixelResampler.Plan plan = new PixelResampler.Plan(
+                sourceWidth, sourceHeight, outputWidth, outputHeight);
+            int[] direct = new int[outputWidth * outputHeight];
+            PixelResampler.resampleRows(source, sourceWidth, sourceHeight, 0, sourceHeight,
+                direct, outputWidth, 0, outputHeight, outputHeight, plan);
+            int[] separable = separableAreaReference(source, sourceWidth, sourceHeight,
+                outputWidth, outputHeight, plan);
+
+            for (int i = 0; i < direct.length; i++) {
+                int a = direct[i], b = separable[i];
+                assertTrue("red differs by more than one code at trial " + trial,
+                    Math.abs(((a >>> 16) & 255) - ((b >>> 16) & 255)) <= 1);
+                assertTrue("green differs by more than one code at trial " + trial,
+                    Math.abs(((a >>> 8) & 255) - ((b >>> 8) & 255)) <= 1);
+                assertTrue("blue differs by more than one code at trial " + trial,
+                    Math.abs((a & 255) - (b & 255)) <= 1);
+            }
+        }
+    }
+
+    /** Test-only separable reference; retains double intermediates rather than quantising. */
+    private static int[] separableAreaReference(int[] source, int sourceWidth, int sourceHeight,
+            int outputWidth, int outputHeight, PixelResampler.Plan plan) {
+        int intermediateCount = sourceHeight * outputWidth * 3;
+        double[] horizontal = new double[intermediateCount];
+        PixelResampler.AxisMap x = plan.horizontal;
+        PixelResampler.AxisMap y = plan.vertical;
+
+        for (int sy = 0; sy < sourceHeight; sy++) {
+            int sourceRow = sy * sourceWidth;
+            int horizontalRow = sy * outputWidth * 3;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double red = 0.0, green = 0.0, blue = 0.0;
+                int base = ox * x.stride;
+                for (int sx = x.first[ox]; sx < x.limit[ox]; sx++) {
+                    double weight = x.weights[base + sx - x.first[ox]];
+                    int pixel = source[sourceRow + sx];
+                    red += ((pixel >>> 16) & 255) * weight;
+                    green += ((pixel >>> 8) & 255) * weight;
+                    blue += (pixel & 255) * weight;
+                }
+                int index = horizontalRow + ox * 3;
+                horizontal[index] = red;
+                horizontal[index + 1] = green;
+                horizontal[index + 2] = blue;
+            }
+        }
+
+        int[] output = new int[outputWidth * outputHeight];
+        for (int oy = 0; oy < outputHeight; oy++) {
+            int weightBase = oy * y.stride;
+            int outputRow = oy * outputWidth;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double red = 0.0, green = 0.0, blue = 0.0;
+                for (int sy = y.first[oy]; sy < y.limit[oy]; sy++) {
+                    double weight = y.weights[weightBase + sy - y.first[oy]];
+                    int index = (sy * outputWidth + ox) * 3;
+                    red += horizontal[index] * weight;
+                    green += horizontal[index + 1] * weight;
+                    blue += horizontal[index + 2] * weight;
+                }
+                double total = x.weightSums[ox] * y.weightSums[oy];
+                int r = Math.max(0, Math.min(255, (int) Math.round(red / total)));
+                int g = Math.max(0, Math.min(255, (int) Math.round(green / total)));
+                int b = Math.max(0, Math.min(255, (int) Math.round(blue / total)));
+                output[outputRow + ox] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+        return output;
+    }
+
     @Test public void onePixelDimensionsNeverCollapseToZero() {
         assertEquals(1, PixelResampler.halfDimension(1));
         assertEquals(1, PixelResampler.halfDimension(2));
