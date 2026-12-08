@@ -348,6 +348,8 @@ public class Pipeline {
             throws IOException, InterruptedException {
         int width = source.width(), height = source.height(), margin = look.margin();
         int stripRows = Math.max(8, Math.min(64, 200000 / width)) & ~1; // target ~200k pixels per strip, keep even
+        // Short images keep the previous granularity so scheduled cooling pauses are not skipped.
+        if (height < 512) stripRows = Math.min(stripRows, 32);
         int[] input = null, output = null;
         int row = 0;
         int nextPause = 1;
