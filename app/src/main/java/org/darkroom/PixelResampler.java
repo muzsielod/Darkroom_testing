@@ -251,7 +251,9 @@ final class PixelResampler {
      */
     private static boolean validateNativeSeparableKernel() {
         final int[][] sizes = {
-            { 7, 5 }, { 13, 11 }, { 31, 23 }, { 48, 37 }
+            { 7, 5 }, { 13, 11 }, { 31, 23 }, { 48, 37 },
+            // Larger irregular dimensions exercise the sliding row cache across many strips.
+            { 127, 83 }, { 257, 191 }
         };
         int random = 0x2d19a6b3;
         for (int test = 0; test < sizes.length; test++) {
