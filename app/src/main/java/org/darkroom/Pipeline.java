@@ -61,7 +61,8 @@ public class Pipeline {
                 + " film_ms=" + filmMs
                 + " jpeg_encode_ms=" + jpegEncodeMs
                 + " output_copy_ms=" + copyMs
-                + " processing_pause_ms=" + pauseMs;
+                + " processing_pause_ms=" + pauseMs
+                + " resampler_backend=" + PixelResampler.backendName();
         }
     }
     public static final String PREFIX = "DRK";
