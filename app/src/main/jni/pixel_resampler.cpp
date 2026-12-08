@@ -153,10 +153,10 @@ Java_org_darkroom_PixelResampler_nativeResampleRows(JNIEnv *env, jclass,
 }
 
 
-/* Two-pass separable area resampling.
- * Horizontal weighted sums are retained as doubles (not quantised to 8-bit), then
- * vertically accumulated. This is mathematically the same rectangular area filter,
- * while reducing per-output-pixel sample visits from Nx*Ny to Nx+Ny.
+/* Streaming separable area resampling.
+ * Horizontal weighted sums are retained only for the small sliding vertical support window.
+ * The horizontal and vertical accumulation order and double-precision intermediates are
+ * unchanged; this removes the full-strip scratch image without quantising any intermediate.
  */
 struct ResampleRgb {
     double red;
@@ -179,7 +179,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             || !xWeightsArray || !xWeightSumsArray
             || !yFirstArray || !yLimitArray || !yWeightsArray || !yWeightSumsArray
             || sourceWidth <= 0 || sourceHeight <= 0 || outputWidth <= 0 || outputHeight <= 0
-            || sourceTop < 0 || sourceRowCount < 0
+            || sourceTop < 0 || sourceRowCount <= 0
             || (int64_t)sourceTop + sourceRowCount > sourceHeight
             || outputTop < 0 || outputRows < 0
             || (int64_t)outputTop + outputRows > outputHeight
@@ -191,13 +191,16 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
 
     const int64_t requiredSource = (int64_t)sourceWidth * sourceRowCount;
     const int64_t requiredOutput = (int64_t)outputWidth * outputRows;
-    const int64_t requiredScratch = (int64_t)sourceRowCount * outputWidth;
+    const jint ringRows = yStride < sourceRowCount ? yStride : sourceRowCount;
+    const int64_t requiredScratch = (int64_t)ringRows * outputWidth;
     const int64_t requiredXWeights = (int64_t)outputWidth * xStride;
     const int64_t requiredYWeights = (int64_t)outputHeight * yStride;
-    if (requiredSource > env->GetArrayLength(sourceArray)
+    if (ringRows <= 0
+            || requiredSource > env->GetArrayLength(sourceArray)
             || requiredOutput > env->GetArrayLength(outputArray)
-            || requiredScratch < 0
+            || requiredScratch <= 0
             || (uint64_t)requiredScratch > (uint64_t)(~(size_t)0) / sizeof(ResampleRgb)
+            || (uint64_t)ringRows > (uint64_t)(~(size_t)0) / sizeof(jint)
             || outputWidth > env->GetArrayLength(xFirstArray)
             || outputWidth > env->GetArrayLength(xLimitArray)
             || requiredXWeights > env->GetArrayLength(xWeightsArray)
@@ -238,8 +241,12 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         return;
     }
 
-    ResampleRgb *horizontal = (ResampleRgb*)malloc((size_t)requiredScratch * sizeof(ResampleRgb));
-    if (!horizontal) {
+    ResampleRgb *horizontal =
+        (ResampleRgb*)malloc((size_t)requiredScratch * sizeof(ResampleRgb));
+    jint *cachedSourceRows = (jint*)malloc((size_t)ringRows * sizeof(jint));
+    if (!horizontal || !cachedSourceRows) {
+        free(horizontal);
+        free(cachedSourceRows);
         env->ReleaseIntArrayElements(sourceArray, source, JNI_ABORT);
         env->ReleaseIntArrayElements(outputArray, output, 0);
         env->ReleaseIntArrayElements(xFirstArray, xFirst, JNI_ABORT);
@@ -250,51 +257,70 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         env->ReleaseIntArrayElements(yLimitArray, yLimit, JNI_ABORT);
         env->ReleaseDoubleArrayElements(yWeightsArray, yWeights, JNI_ABORT);
         env->ReleaseDoubleArrayElements(yWeightSumsArray, yWeightSums, JNI_ABORT);
-        throw_out_of_memory(env, "Native separable resampler scratch allocation failed");
+        throw_out_of_memory(env, "Native separable resampler row-cache allocation failed");
         return;
     }
 
+    for (jint i = 0; i < ringRows; ++i) cachedSourceRows[i] = -1;
     int invalidPlan = 0;
 
-    /* Pass 1: horizontally integrate each available source row exactly once. */
-    for (jint localY = 0; localY < sourceRowCount && !invalidPlan; ++localY) {
-        const jint *sourceRow = source + (size_t)localY * sourceWidth;
-        ResampleRgb *horizontalRow = horizontal + (size_t)localY * outputWidth;
-        for (jint ox = 0; ox < outputWidth; ++ox) {
-            const jint sx0 = xFirst[ox];
-            const jint sx1 = xLimit[ox];
-            const jint xWeightBase = ox * xStride;
-            if (sx0 < 0 || sx1 <= sx0 || sx1 > sourceWidth) {
-                invalidPlan = 1;
-                break;
-            }
-
-            double red = 0.0, green = 0.0, blue = 0.0;
-            for (jint sx = sx0; sx < sx1; ++sx) {
-                const double weight = xWeights[xWeightBase + sx - sx0];
-                const uint32_t pixel = (uint32_t)sourceRow[sx];
-                red += ((pixel >> 16) & 255U) * weight;
-                green += ((pixel >> 8) & 255U) * weight;
-                blue += (pixel & 255U) * weight;
-            }
-            horizontalRow[ox].red = red;
-            horizontalRow[ox].green = green;
-            horizontalRow[ox].blue = blue;
-        }
-    }
-
-    /* Pass 2: vertically integrate the cached horizontal sums for each requested output row. */
+    /* Process output rows in order. A source row's horizontal sum is computed once while
+       it remains in the sliding vertical support window, then reused by following rows. */
     for (jint oy = outputTop; oy < outputTop + outputRows && !invalidPlan; ++oy) {
         const jint sy0 = yFirst[oy];
         const jint sy1 = yLimit[oy];
         const jint yWeightBase = oy * yStride;
         const double verticalTotal = yWeightSums[oy];
         const jint outRow = (oy - outputTop) * outputWidth;
-        if (sy0 < 0 || sy1 <= sy0 || sy1 > sourceHeight || !(verticalTotal > 0.0)) {
+
+        if (sy0 < sourceTop || sy1 <= sy0
+                || sy1 > sourceTop + sourceRowCount
+                || sy1 > sourceHeight
+                || sy1 - sy0 > ringRows
+                || !(verticalTotal > 0.0)) {
             invalidPlan = 1;
             break;
         }
 
+        /* Fill cache rows that are not already available from the preceding output row. */
+        for (jint sy = sy0; sy < sy1 && !invalidPlan; ++sy) {
+            const jint slot = sy % ringRows;
+            if (cachedSourceRows[slot] == sy) continue;
+
+            const jint localY = sy - sourceTop;
+            if (localY < 0 || localY >= sourceRowCount) {
+                invalidPlan = 1;
+                break;
+            }
+            const jint *sourceRow = source + (size_t)localY * sourceWidth;
+            ResampleRgb *horizontalRow = horizontal + (size_t)slot * outputWidth;
+
+            for (jint ox = 0; ox < outputWidth; ++ox) {
+                const jint sx0 = xFirst[ox];
+                const jint sx1 = xLimit[ox];
+                const jint xWeightBase = ox * xStride;
+                if (sx0 < 0 || sx1 <= sx0 || sx1 > sourceWidth) {
+                    invalidPlan = 1;
+                    break;
+                }
+
+                double red = 0.0, green = 0.0, blue = 0.0;
+                for (jint sx = sx0; sx < sx1; ++sx) {
+                    const double weight = xWeights[xWeightBase + sx - sx0];
+                    const uint32_t pixel = (uint32_t)sourceRow[sx];
+                    red += ((pixel >> 16) & 255U) * weight;
+                    green += ((pixel >> 8) & 255U) * weight;
+                    blue += (pixel & 255U) * weight;
+                }
+                horizontalRow[ox].red = red;
+                horizontalRow[ox].green = green;
+                horizontalRow[ox].blue = blue;
+            }
+            if (!invalidPlan) cachedSourceRows[slot] = sy;
+        }
+        if (invalidPlan) break;
+
+        /* Same vertical multiplication and accumulation order as the full-buffer version. */
         for (jint ox = 0; ox < outputWidth; ++ox) {
             const double horizontalTotal = xWeightSums[ox];
             const double total = horizontalTotal * verticalTotal;
@@ -305,14 +331,14 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
 
             double red = 0.0, green = 0.0, blue = 0.0;
             for (jint sy = sy0; sy < sy1; ++sy) {
-                const jint localY = sy - sourceTop;
-                if (localY < 0 || localY >= sourceRowCount) {
+                const jint slot = sy % ringRows;
+                if (cachedSourceRows[slot] != sy) {
                     invalidPlan = 1;
                     break;
                 }
                 const double weight = yWeights[yWeightBase + sy - sy0];
                 const ResampleRgb &sample =
-                    horizontal[(size_t)localY * outputWidth + ox];
+                    horizontal[(size_t)slot * outputWidth + ox];
                 red += sample.red * weight;
                 green += sample.green * weight;
                 blue += sample.blue * weight;
@@ -332,6 +358,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
     }
 
     free(horizontal);
+    free(cachedSourceRows);
     env->ReleaseIntArrayElements(sourceArray, source, JNI_ABORT);
     env->ReleaseIntArrayElements(outputArray, output, 0);
     env->ReleaseIntArrayElements(xFirstArray, xFirst, JNI_ABORT);
