@@ -49,13 +49,14 @@ public class Pipeline {
     private static final class ProfileTimings {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
+        long nativeValidationMs;
         int stripRows;
 
         String summary() {
             return "total_ms=" + totalMs
                 + " decoder_init_ms=" + decoderInitMs
                 + " decode_ms=" + decodeMs
-                + " native_validation_ms=" + PixelResampler.validationTimeMs()
+                + " native_validation_ms=" + nativeValidationMs
                 + " resample_plan_ms=" + resamplePlanMs
                 + " resample_ms=" + resampleMs
                 + " halation_ms=" + halationMs
@@ -179,6 +180,7 @@ public class Pipeline {
                 // Class initialization includes the native compatibility self-test. Keep that
                 // one-time worker cost out of the geometry-plan timing and report it separately.
                 PixelResampler.initialize();
+                timings.nativeValidationMs = PixelResampler.validationTimeMs();
                 long planStarted = SystemClock.elapsedRealtime();
                 output = new ResampledPixelSource(decoded,
                     PixelResampler.halfDimension(sourceWidth),
