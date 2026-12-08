@@ -13,6 +13,7 @@ import android.net.Uri;
 import android.media.ExifInterface;
 import android.graphics.Rect;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 
 import java.io.BufferedInputStream;
@@ -37,6 +38,30 @@ public class Pipeline {
     public interface Progress {
         void onStage(String stage, int percent);
         boolean isCancelled();
+    }
+
+    /** Optional diagnostic channel; ordinary UI progress remains unchanged. */
+    public interface ProfileProgress extends Progress {
+        void onProfile(String summary);
+    }
+
+    /** Cumulative wall-clock timings, in milliseconds, for one development operation. */
+    private static final class ProfileTimings {
+        long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
+        long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs;
+
+        String summary() {
+            return "total_ms=" + totalMs
+                + " decoder_init_ms=" + decoderInitMs
+                + " decode_ms=" + decodeMs
+                + " resample_ms=" + resampleMs
+                + " halation_ms=" + halationMs
+                + " setup_ms=" + setupMs
+                + " film_ms=" + filmMs
+                + " jpeg_encode_ms=" + jpegEncodeMs
+                + " output_copy_ms=" + copyMs
+                + " processing_pause_ms=" + pauseMs;
+        }
     }
     public static final String PREFIX = "DRK";
     private static final long PROCESSING_PAUSE_MS = 1000;
@@ -95,18 +120,28 @@ public class Pipeline {
             throws InterruptedException, IOException {
         if (scratchDir != null) ensureScratchDirectory(scratchDir);
         checkCancelled(p);
+        ProfileTimings timings = new ProfileTimings();
+        long totalStarted = SystemClock.elapsedRealtime();
         p.onStage("Reading JPEG", 2);
         try {
-            develop(context, in, out, scratchDir, stock, s, p, out.getName().hashCode(), fullRes, dateImprint);
+            develop(context, in, out, scratchDir, stock, s, p, out.getName().hashCode(),
+                fullRes, dateImprint, timings);
+            timings.totalMs = SystemClock.elapsedRealtime() - totalStarted;
+            if (p instanceof ProfileProgress) {
+                ((ProfileProgress) p).onProfile(timings.summary());
+            }
         } catch (OutOfMemoryError e) {
             throw new MemoryException(e);
         }
     }
 
     private static void develop(Context context, final File src, File out, File scratchDir, FilmStock st,
-            DevelopSettings s, Progress p, int seed, final boolean fullRes, boolean dateImprint)
+            DevelopSettings s, Progress p, int seed, final boolean fullRes, boolean dateImprint,
+            ProfileTimings timings)
             throws IOException, InterruptedException {
+        long decoderStarted = SystemClock.elapsedRealtime();
         final BitmapRegionDecoder dec = BitmapRegionDecoder.newInstance(src.getAbsolutePath(), false);
+        timings.decoderInitMs += SystemClock.elapsedRealtime() - decoderStarted;
         final int sourceWidth = dec.getWidth(), sourceHeight = dec.getHeight();
         final BitmapFactory.Options opts = new BitmapFactory.Options();
         // Decode source rows at native resolution. The half-resolution output is exactly
@@ -123,17 +158,19 @@ public class Pipeline {
                         if (strip != null) strip.recycle();
                         throw new IOException("Decode failed");
                     }
+                    long decodeStarted = SystemClock.elapsedRealtime();
                     try {
                         strip.getPixels(pixels, 0, sourceWidth, 0, 0, sourceWidth, rows);
                     } finally {
                         strip.recycle();
+                        timings.decodeMs += SystemClock.elapsedRealtime() - decodeStarted;
                     }
                 }
             };
             PixelSource output = fullRes ? decoded : new ResampledPixelSource(decoded,
-                PixelResampler.halfDimension(sourceWidth), PixelResampler.halfDimension(sourceHeight));
+                PixelResampler.halfDimension(sourceWidth), PixelResampler.halfDimension(sourceHeight), timings);
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
-                processingPauses(fullRes), output);
+                processingPauses(fullRes), output, timings);
         } finally {
             dec.recycle();
         }
@@ -154,9 +191,15 @@ public class Pipeline {
     private static final class ResampledPixelSource implements PixelSource {
         private final PixelSource source;
         private final int width, height;
+        private final PixelResampler.Plan plan;
+        private final ProfileTimings timings;
         private int[] sourceRows = new int[0];
 
         ResampledPixelSource(PixelSource source, int width, int height) {
+            this(source, width, height, null);
+        }
+
+        ResampledPixelSource(PixelSource source, int width, int height, ProfileTimings timings) {
             if (source == null || width <= 0 || height <= 0
                     || width > source.width() || height > source.height()) {
                 throw new IllegalArgumentException("Invalid resampled image dimensions");
@@ -164,6 +207,8 @@ public class Pipeline {
             this.source = source;
             this.width = width;
             this.height = height;
+            this.plan = new PixelResampler.Plan(source.width(), source.height(), width, height);
+            this.timings = timings;
         }
         public int width() { return width; }
         public int height() { return height; }
@@ -181,14 +226,16 @@ public class Pipeline {
             int neededPixels = source.width() * neededRows;
             if (sourceRows.length < neededPixels) sourceRows = new int[neededPixels];
             source.readRows(sourceTop, neededRows, sourceRows);
+            long resampleStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
-                neededRows, pixels, width, top, rows, height);
+                neededRows, pixels, width, top, rows, height, plan);
+            if (timings != null) timings.resampleMs += SystemClock.elapsedRealtime() - resampleStarted;
         }
     }
 
     private static void developRows(Context context, File glowFile, File out,
             File scratchDir, FilmStock st, DevelopSettings s, Progress p, int seed, boolean dateImprint,
-            int pauseCount, PixelSource source)
+            int pauseCount, PixelSource source, ProfileTimings timings)
             throws IOException, InterruptedException {
         boolean directOutput = scratchDir == null;
         File tmp = out;
@@ -204,23 +251,35 @@ public class Pipeline {
         try {
             int W = source.width(), H = source.height();
             if (W <= 0 || H <= 0) throw new IOException("Invalid image dimensions");
+            long setupStarted = SystemClock.elapsedRealtime();
             DateImprint imprint = prepareDateImprint(context, glowFile, dateImprint, W, H);
             FilmLook look = new FilmLook(st, s, seed, W, H);
-            if (look.wantsGlow()) prepareHalation(glowFile, look, p);
+            timings.setupMs += SystemClock.elapsedRealtime() - setupStarted;
+            if (look.wantsGlow()) {
+                long halationStarted = SystemClock.elapsedRealtime();
+                prepareHalation(glowFile, look, p);
+                timings.halationMs += SystemClock.elapsedRealtime() - halationStarted;
+            }
             checkCancelled(p);
             String comment = filmComment(st, s, W, H);
             byte[] exif = JpegExif.create(glowFile, comment, W, H);
             target = openOutput(context, tmp);
             fo = new BufferedOutputStream(target.stream, 1 << 16);
             JpegWriter jw = new JpegWriter(fo, W, H, 92, comment, exif);
-            writeDevelopedRows(source, look, imprint, jw, p, pauseCount);
+            writeDevelopedRows(source, look, imprint, jw, p, pauseCount, timings);
 
             p.onStage("Saving", 97);
             checkCancelled(p);
+            long jpegFinishStarted = SystemClock.elapsedRealtime();
             jw.finish();
             fo.close();
             fo = null;
-            if (!directOutput) copyOutput(context, tmp, out, p);
+            timings.jpegEncodeMs += SystemClock.elapsedRealtime() - jpegFinishStarted;
+            if (!directOutput) {
+                long copyStarted = SystemClock.elapsedRealtime();
+                copyOutput(context, tmp, out, p);
+                timings.copyMs += SystemClock.elapsedRealtime() - copyStarted;
+            }
             target.complete = true;
             p.onStage("Saving", 100);
         } finally {
@@ -267,6 +326,12 @@ public class Pipeline {
 
     private static void writeDevelopedRows(PixelSource source, FilmLook look, DateImprint imprint,
             JpegWriter writer, Progress progress, int pauseCount) throws IOException, InterruptedException {
+        writeDevelopedRows(source, look, imprint, writer, progress, pauseCount, null);
+    }
+
+    private static void writeDevelopedRows(PixelSource source, FilmLook look, DateImprint imprint,
+            JpegWriter writer, Progress progress, int pauseCount, ProfileTimings timings)
+            throws IOException, InterruptedException {
         int width = source.width(), height = source.height(), margin = look.margin();
         int stripRows = Math.max(8, Math.min(32, 100000 / width)) & ~1; // must stay even
         int[] input = null, output = null;
@@ -290,10 +355,14 @@ public class Pipeline {
                 output = null;
                 continue;
             }
+            long filmStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             look.process(input, width, inputRows, row - top, rows, output, row);
+            if (timings != null) timings.filmMs += SystemClock.elapsedRealtime() - filmStarted;
             if (imprint != null) imprint.draw(output, width, row, rows);
             checkCancelled(progress);
+            long jpegStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             writer.writeRows(output, 0, width, rows);
+            if (timings != null) timings.jpegEncodeMs += SystemClock.elapsedRealtime() - jpegStarted;
             row += rows;
             progress.onStage("Film look " + width + "x" + height + " (" + FilmLook.processingBackend() + ")",
                 10 + (int) ((long) row * 85 / height));
@@ -301,7 +370,9 @@ public class Pipeline {
                     && (long) row * (pauseCount + 1) >= (long) height * nextPause) {
                 nextPause++;
                 progress.onStage("Processing pause", 10 + (int) ((long) row * 85 / height));
+                long pauseStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
                 pauseProcessing(progress);
+                if (timings != null) timings.pauseMs += SystemClock.elapsedRealtime() - pauseStarted;
             }
         }
     }
