@@ -367,10 +367,34 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 if (slot == ringRows) slot = 0;
             }
 
+            // One reciprocal replaces three expensive double divisions on ARM32.
+            // Multiplication can differ from direct division by a few floating-point ULPs,
+            // so values near a half-integer rounding boundary use the original division.
+            // This preserves the established 8-bit result while keeping the fallback rare.
+            const double inverseTotal = 1.0 / total;
+            double redScaled = red * inverseTotal;
+            double greenScaled = green * inverseTotal;
+            double blueScaled = blue * inverseTotal;
+            const double roundingGuard = 1.0e-10;
+            const double redBoundary = (double)((jint)redScaled) + 0.5;
+            const double greenBoundary = (double)((jint)greenScaled) + 0.5;
+            const double blueBoundary = (double)((jint)blueScaled) + 0.5;
+            if (redScaled >= redBoundary - roundingGuard
+                    && redScaled <= redBoundary + roundingGuard) {
+                redScaled = red / total;
+            }
+            if (greenScaled >= greenBoundary - roundingGuard
+                    && greenScaled <= greenBoundary + roundingGuard) {
+                greenScaled = green / total;
+            }
+            if (blueScaled >= blueBoundary - roundingGuard
+                    && blueScaled <= blueBoundary + roundingGuard) {
+                blueScaled = blue / total;
+            }
             // Positive channel values: truncation after +0.5 matches Java Math.round.
-            jint r = (jint)(red / total + 0.5);
-            jint g = (jint)(green / total + 0.5);
-            jint b = (jint)(blue / total + 0.5);
+            jint r = (jint)(redScaled + 0.5);
+            jint g = (jint)(greenScaled + 0.5);
+            jint b = (jint)(blueScaled + 0.5);
             if (r < 0) r = 0; else if (r > 255) r = 255;
             if (g < 0) g = 0; else if (g > 255) g = 255;
             if (b < 0) b = 0; else if (b > 255) b = 255;
