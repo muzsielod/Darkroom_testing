@@ -6,7 +6,6 @@
  */
 #include <jni.h>
 #include <stdint.h>
-#include <math.h>
 
 static void throw_illegal_argument(JNIEnv *env, const char *message) {
     if (env->ExceptionCheck()) return;
@@ -126,10 +125,10 @@ Java_org_darkroom_PixelResampler_nativeResampleRows(JNIEnv *env, jclass,
                 break;
             }
 
-            // Java Math.round(double) is floor(value + 0.5) for these non-negative channels.
-            jint r = (jint)floor(red / total + 0.5);
-            jint g = (jint)floor(green / total + 0.5);
-            jint b = (jint)floor(blue / total + 0.5);
+            // For non-negative channels, truncating (value + 0.5) is identical to Java Math.round.
+            jint r = (jint)(red / total + 0.5);
+            jint g = (jint)(green / total + 0.5);
+            jint b = (jint)(blue / total + 0.5);
             if (r < 0) r = 0; else if (r > 255) r = 255;
             if (g < 0) g = 0; else if (g > 255) g = 255;
             if (b < 0) b = 0; else if (b > 255) b = 255;
