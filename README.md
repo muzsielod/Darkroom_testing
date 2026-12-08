@@ -363,16 +363,17 @@ model-specific support still needs camera verification.
 
 ### Infrared and full-spectrum looks
 
-Four built-in films imitate modified-camera infrared photography, with intentionally different
-renderings: **Full Spectrum** retains visible colour and adds a restrained foliage lift; **IR
-550-665 nm** maps bright foliage to gold and keeps clear sky deep blue; **IR 720 nm** makes
-foliage cream-white while retaining blue sky; and **IR 830-850 nm** produces a high-separation
-monochrome infrared look. The three colour looks follow the other colour films in the carousel;
+Four built-in films provide software simulations inspired by modified-camera spectral photography,
+with intentionally different renderings: **Full Spectrum** retains visible colour and adds a restrained
+foliage estimate; **IR 550-665 nm** maps bright foliage to gold and keeps clear sky deep blue;
+**IR 720 nm** makes foliage cream-white while retaining blue sky; and **IR 830-850 nm** produces
+a high-separation monochrome look. These profiles do not turn the unmodified A7 into an infrared
+camera and must not be treated as measurements of actual infrared reflectance. The three colour looks follow the other colour films in the carousel;
 IR 830-850 nm follows the black-and-white films.
 
-These are creative looks, not infrared captures. The sensor's own filter removes infrared and
-ultraviolet before a camera JPEG exists, so Darkroom estimates a near-infrared response from
-visible colour. The estimator uses soft colour/material clues: green and yellow-green foliage is
+These are creative looks, not infrared captures. On an unmodified A7, the sensor stack's spectral filtering prevents the JPEG from containing
+a usable near-infrared measurement. Darkroom therefore estimates an infrared-like response
+from visible colour; it does not recover the missing near-infrared wavelengths. The estimator uses soft colour/material clues: green and yellow-green foliage is
 lifted most, warm skin/brick colours are lifted modestly, bright blue sky is darkened, and cyan
 water/cold shade receives a smaller penalty. Purple, magenta and neutral colours are deliberately
 kept out of those classes. Soft transitions reduce colour-boundary artefacts; the four film
@@ -383,12 +384,18 @@ certainty. Blue-green foliage in cold light, autumn leaves, dark water, blue clo
 lighting can still be misclassified. The simulation will vary with the source JPEG's white balance,
 exposure and camera processing. Always use colour source JPEGs, including for IR 830-850 nm,
 which gives monochrome output but still needs colour input; the colour-style warning only covers
-colour films. The wavelengths name the filters being imitated (cut-on values); they are infrared,
-not ultraviolet, which lies below about 400 nm.
+colour films. The 550 nm and 665 nm values refer to nominal long-pass filter cut-on styles, not to a
+550-665 nm infrared band. Those cut-ons are within the visible-to-red transition, so such
+filters pass some visible light as well as longer wavelengths. The near-infrared region begins
+beyond the conventional visible range (roughly 700 nm, depending on the convention).
 
 The estimator relies on colour separation, so the four films start with Detail at 35 (mild chroma
-noise reduction). Set it to 50 for faster processing. The extra stage adds some work per pixel;
-its cost on the camera has not been measured.
+noise reduction). This is retained as a small prefilter for the spectral classifier; setting Detail
+to 50 skips it for faster processing. The spectral profiles otherwise start spectral-first: ordinary
+film-stock channel mixing, hue response and panchromatic B&W conversion are bypassed, while
+contrast, saturation, grain and halation are neutral/off by default. Their profile-specific RGB/NIR
+matrix defines the base colour or monochrome result. The matching sliders remain available as
+deliberate finishing controls; enabling them adds those extra processing stages.
 
 Profile keys, all optional. The values below are the IR 720 nm starting point:
 
@@ -416,8 +423,8 @@ large negative cross-channel weights. For monochrome infrared use `irOutR=0,0,0,
 before the film's own colour and tone, so `mix*`, `gamma*`, `sat`, grain and halation still apply
 on top; halation follows the estimated infrared brightness.
 
-The four built-in spectral profiles are revision 2. On upgrade, their saved per-film slider values
-are reset once to the revised starting values; settings for other films are unaffected.
+The four built-in spectral profiles are revision 3. On upgrade, their saved per-film slider values
+are reset once to the new spectral-first defaults; settings for other films are unaffected.
 
 ## Build and test
 

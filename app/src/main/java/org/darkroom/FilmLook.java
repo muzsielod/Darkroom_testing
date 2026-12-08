@@ -34,6 +34,7 @@ public class FilmLook {
     private final int mrr, mrg, mrb, mgr, mgg, mgb, mbr, mbg, mbb;
     private final boolean mixing;
     private final boolean spectral;      // optional infrared / full-spectrum stage
+    private final boolean toneCurveActive, saturationActive;
     private final int irG, irB, irR;     // NIR-estimate gains, scaled by 256
     private final int[] irM = new int[12]; // rows R', G', B' over (R, G, B, NIR), scaled by 256
     private final int[] irScale = new int[256]; // 255 * 65536 / (luminance + 64): colour cast relative to brightness
@@ -87,12 +88,13 @@ public class FilmLook {
         prepareGrainTone(st);
         this.grainColour = (int) Math.round(256 * st.grainColor);
         prepareSaturationTable(st, s);
-        this.hueResponse = prepareHueResponse(st);
+        this.hueResponse = !st.spectral && prepareHueResponse(st);
         this.mrg = (int) Math.round(256 * st.mixRG); this.mrb = (int) Math.round(256 * st.mixRB);
         this.mgr = (int) Math.round(256 * st.mixGR); this.mgb = (int) Math.round(256 * st.mixGB);
         this.mbr = (int) Math.round(256 * st.mixBR); this.mbg = (int) Math.round(256 * st.mixBG);
         this.mrr = 256 - mrg - mrb; this.mgg = 256 - mgr - mgb; this.mbb = 256 - mbr - mbg;
-        this.mixing = !st.bw && (mrg != 0 || mrb != 0 || mgr != 0 || mgb != 0 || mbr != 0 || mbg != 0);
+        this.mixing = !st.spectral && !st.bw
+            && (mrg != 0 || mrb != 0 || mgr != 0 || mgb != 0 || mbr != 0 || mbg != 0);
         this.spectral = st.spectral;
         this.irG = (int) Math.round(256 * st.irGreen);
         this.irB = (int) Math.round(256 * st.irBlue);
@@ -117,6 +119,20 @@ public class FilmLook {
         this.halationBloom = (int) Math.round(st.halationBloom * 256.0);
         this.glowAmt = s.halation * 3000 / 100;
         prepareColorTables(st, s);
+        this.toneCurveActive = !spectral || spectralToneCurveActive(st, s);
+        this.saturationActive = !spectral || s.saturation != 50
+            || st.satShadow != 0 || st.satHigh != 0;
+    }
+
+    /** The spectral matrix defines the base colour; only apply a conventional tone curve
+     * when the user/profile explicitly requests a non-neutral finish. */
+    private static boolean spectralToneCurveActive(FilmStock stock, DevelopSettings settings) {
+        return settings.contrast != 50 || settings.highlightRolloff != 0
+            || stock.black != 0 || stock.white != 1
+            || stock.gammaR != 1 || stock.gammaG != 1 || stock.gammaB != 1
+            || stock.shadowR != 0 || stock.shadowG != 0 || stock.shadowB != 0
+            || stock.highR != 0 || stock.highG != 0 || stock.highB != 0
+            || stock.toneToe != 0 || stock.toneShoulder != 0;
     }
 
     /**
@@ -626,7 +642,24 @@ public class FilmLook {
                 }
 
                 int gr, gg, gb;
-                if (bw) {
+                if (spectral) {
+                    // The spectral RGB/NIR matrix already defines the profile's colour
+                    // response (and ir850 is already monochrome). Skip the ordinary film-stock
+                    // channel mix, hue response and panchromatic conversion. Optional global
+                    // tone/saturation controls remain available when explicitly changed.
+                    if (toneCurveActive) {
+                        gr = lutR[r]; gg = lutG[g]; gb = lutB[b];
+                    } else {
+                        gr = r; gg = g; gb = b;
+                    }
+                    if (saturationActive) {
+                        int l = (77 * gr + 151 * gg + 28 * gb) >> 8;
+                        int sv = satTab[l];
+                        gr = clamp(l + (((gr - l) * sv) >> 8));
+                        gg = clamp(l + (((gg - l) * sv) >> 8));
+                        gb = clamp(l + (((gb - l) * sv) >> 8));
+                    }
+                } else if (bw) {
                     int l = monochromeLuma(r, g, b, bwWeightR, bwWeightG, bwWeightB);
                     // A monochrome stock must remain neutral even if a legacy profile contains
                     // slightly different per-channel gamma/tint values. Average the three tone
