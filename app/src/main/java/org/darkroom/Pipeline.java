@@ -295,7 +295,8 @@ public class Pipeline {
             checkCancelled(progress);
             writer.writeRows(output, 0, width, rows);
             row += rows;
-            progress.onStage("Film look " + width + "x" + height, 10 + (int) ((long) row * 85 / height));
+            progress.onStage("Film look " + width + "x" + height + " (" + FilmLook.processingBackend() + ")",
+                10 + (int) ((long) row * 85 / height));
             if (row < height && nextPause <= pauseCount
                     && (long) row * (pauseCount + 1) >= (long) height * nextPause) {
                 nextPause++;

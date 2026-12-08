@@ -157,7 +157,8 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         jintArray lutRArray, jintArray lutGArray, jintArray lutBArray,
         jintArray saturationArray, jintArray grainToneArray,
         jintArray hueShiftArray, jintArray hueSatArray,
-        jintArray srgbToLinearArray, jintArray linearToSrgbArray, jintArray grainGainArray,
+        jintArray srgbToLinearArray, jintArray linearToSrgbArray,
+        jbyteArray screenLinearArray, jintArray grainGainArray,
         jshortArray cbFilteredArray, jshortArray crFilteredArray,
         jintArray chromaX0Array, jintArray chromaX1Array, jintArray chromaXWeightArray,
         jintArray luminanceArray, jintArray glowPixelsArray,
@@ -169,6 +170,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
 #define GET_SHORT(name, array) name = (array) ? env->GetShortArrayElements((array), 0) : 0
     jint *in = 0, *out = 0, *lr = 0, *lg = 0, *lb = 0, *sat = 0, *grainTone = 0;
     jint *hueShift = 0, *hueSat = 0, *s2l = 0, *l2s = 0, *grainGain = 0;
+    jbyte *screenLinear = 0;
     jshort *cbF = 0, *crF = 0;
     jint *cx0 = 0, *cx1 = 0, *cxw = 0, *lumIn = 0, *glow = 0;
     jint *gx0 = 0, *gx1 = 0, *gxw = 0;
@@ -176,6 +178,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
     jint *cCellX = 0, *cWeightX = 0, *cWeights = 0;
     jint *irScale = 0, *irMatrix = 0, *p = 0;
     int *medium0 = 0, *medium1 = 0, *coarse0 = 0, *coarse1 = 0;
+    int mediumLatticeY = INT_MIN, coarseLatticeY = INT_MIN;
     int resultOk = 1;
 
     if (!inputArray || !outputArray || !parametersArray || width <= 0 || inRows <= 0
@@ -207,7 +210,9 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         GET_INT(lr, lutRArray); GET_INT(lg, lutGArray); GET_INT(lb, lutBArray);
         GET_INT(sat, saturationArray); GET_INT(grainTone, grainToneArray);
         GET_INT(hueShift, hueShiftArray); GET_INT(hueSat, hueSatArray);
-        GET_INT(s2l, srgbToLinearArray); GET_INT(l2s, linearToSrgbArray); GET_INT(grainGain, grainGainArray);
+        GET_INT(s2l, srgbToLinearArray); GET_INT(l2s, linearToSrgbArray);
+        screenLinear = screenLinearArray ? env->GetByteArrayElements(screenLinearArray, 0) : 0;
+        GET_INT(grainGain, grainGainArray);
         if (rh > 0) {
             GET_SHORT(cbF, cbFilteredArray); GET_SHORT(crF, crFilteredArray);
             GET_INT(cx0, chromaX0Array); GET_INT(cx1, chromaX1Array); GET_INT(cxw, chromaXWeightArray);
@@ -224,7 +229,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         if (spectral) { GET_INT(irScale, infraredScaleArray); GET_INT(irMatrix, infraredMatrixArray); }
 
         if (env->ExceptionCheck() || !in || !out || !lr || !lg || !lb || !sat || !grainTone
-                || !s2l || !l2s || !grainGain
+                || !s2l || !l2s || !screenLinear || !grainGain
                 || (hueResponse && (!hueShift || !hueSat))
                 || (rh > 0 && (!cbF || !crF || !cx0 || !cx1 || !cxw))
                 || (sharpAmt > 0 && !lumIn)
@@ -252,11 +257,28 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                 for (int j = 0; j < rows; ++j) {
                     const int ri = j + topRows, gy = y0 + j;
                     if (grainAmt > 0) {
-                        int mediumRow = gy / mediumCell, coarseRow = gy / coarseCell;
-                        fill_lattice(medium0, mediumGrid, mediumRow, mediumSeed);
-                        fill_lattice(medium1, mediumGrid, mediumRow + 1, mediumSeed);
-                        fill_lattice(coarse0, coarseGrid, coarseRow, coarseSeed);
-                        fill_lattice(coarse1, coarseGrid, coarseRow + 1, coarseSeed);
+                        int mediumRow = gy / mediumCell;
+                        if (mediumRow != mediumLatticeY) {
+                            if (mediumRow == mediumLatticeY + 1) {
+                                int *previous = medium0; medium0 = medium1; medium1 = previous;
+                                fill_lattice(medium1, mediumGrid, mediumRow + 1, mediumSeed);
+                            } else {
+                                fill_lattice(medium0, mediumGrid, mediumRow, mediumSeed);
+                                fill_lattice(medium1, mediumGrid, mediumRow + 1, mediumSeed);
+                            }
+                            mediumLatticeY = mediumRow;
+                        }
+                        int coarseRow = gy / coarseCell;
+                        if (coarseRow != coarseLatticeY) {
+                            if (coarseRow == coarseLatticeY + 1) {
+                                int *previous = coarse0; coarse0 = coarse1; coarse1 = previous;
+                                fill_lattice(coarse1, coarseGrid, coarseRow + 1, coarseSeed);
+                            } else {
+                                fill_lattice(coarse0, coarseGrid, coarseRow, coarseSeed);
+                                fill_lattice(coarse1, coarseGrid, coarseRow + 1, coarseSeed);
+                            }
+                            coarseLatticeY = coarseRow;
+                        }
                     }
                     const int hwC = (width + 1) >> 1;
                     const int hrC = (inRows + 1) >> 1;
@@ -351,15 +373,9 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                             const int hg0 = lerp4((p00 >> 8) & 255, (p01 >> 8) & 255,
                                 (p10 >> 8) & 255, (p11 >> 8) & 255, wx, wy);
                             const int hb0 = lerp4(p00 & 255, p01 & 255, p10 & 255, p11 & 255, wx, wy);
-                            const int sr = s2l[clamp8(r)], sg = s2l[clamp8(g)], sb = s2l[clamp8(b)];
-                            const int lr0 = s2l[clamp8(hr0)], lg0 = s2l[clamp8(hg0)], lb0 = s2l[clamp8(hb0)];
-                            const int or0 = sr + (int)(((int64_t)(65535 - sr) * lr0 + 32767LL) / 65535LL);
-                            const int og0 = sg + (int)(((int64_t)(65535 - sg) * lg0 + 32767LL) / 65535LL);
-                            const int ob0 = sb + (int)(((int64_t)(65535 - sb) * lb0 + 32767LL) / 65535LL);
-                            const int ir0 = (or0 * 4096 + 32767) / 65535;
-                            const int ig0 = (og0 * 4096 + 32767) / 65535;
-                            const int ib0 = (ob0 * 4096 + 32767) / 65535;
-                            r = l2s[ir0]; g = l2s[ig0]; b = l2s[ib0];
+                            r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
+                            g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
+                            b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
                         }
 
                         if (grainAmt > 0) {
@@ -415,6 +431,7 @@ cleanup:
     RELEASE_INT(hueShift, hueShiftArray, JNI_ABORT); RELEASE_INT(hueSat, hueSatArray, JNI_ABORT);
     RELEASE_INT(s2l, srgbToLinearArray, JNI_ABORT); RELEASE_INT(l2s, linearToSrgbArray, JNI_ABORT);
     RELEASE_INT(grainGain, grainGainArray, JNI_ABORT);
+    if (screenLinear) env->ReleaseByteArrayElements(screenLinearArray, screenLinear, JNI_ABORT);
     RELEASE_SHORT(cbF, cbFilteredArray, JNI_ABORT); RELEASE_SHORT(crF, crFilteredArray, JNI_ABORT);
     RELEASE_INT(cx0, chromaX0Array, JNI_ABORT); RELEASE_INT(cx1, chromaX1Array, JNI_ABORT); RELEASE_INT(cxw, chromaXWeightArray, JNI_ABORT);
     RELEASE_INT(lumIn, luminanceArray, JNI_ABORT);
