@@ -55,6 +55,7 @@ public class Pipeline {
             return "total_ms=" + totalMs
                 + " decoder_init_ms=" + decoderInitMs
                 + " decode_ms=" + decodeMs
+                + " native_validation_ms=" + PixelResampler.validationTimeMs()
                 + " resample_plan_ms=" + resamplePlanMs
                 + " resample_ms=" + resampleMs
                 + " halation_ms=" + halationMs
@@ -175,6 +176,9 @@ public class Pipeline {
             if (fullRes) {
                 output = decoded;
             } else {
+                // Class initialization includes the native compatibility self-test. Keep that
+                // one-time worker cost out of the geometry-plan timing and report it separately.
+                PixelResampler.initialize();
                 long planStarted = SystemClock.elapsedRealtime();
                 output = new ResampledPixelSource(decoded,
                     PixelResampler.halfDimension(sourceWidth),
