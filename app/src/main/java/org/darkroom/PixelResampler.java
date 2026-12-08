@@ -32,6 +32,9 @@ final class PixelResampler {
         } catch (UnsatisfiedLinkError unavailable) {
             nativeAvailable = false;
             backend = "java_fallback_missing_symbol";
+        } catch (RuntimeException invalidKernel) {
+            nativeAvailable = false;
+            backend = "java_fallback_validation";
         }
     }
 
