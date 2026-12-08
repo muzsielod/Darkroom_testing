@@ -49,6 +49,7 @@ public class Pipeline {
     private static final class ProfileTimings {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
+        int stripRows;
 
         String summary() {
             return "total_ms=" + totalMs
@@ -62,6 +63,7 @@ public class Pipeline {
                 + " jpeg_encode_ms=" + jpegEncodeMs
                 + " output_copy_ms=" + copyMs
                 + " processing_pause_ms=" + pauseMs
+                + " strip_rows=" + stripRows
                 + " resampler_backend=" + PixelResampler.backendName();
         }
     }
@@ -345,7 +347,7 @@ public class Pipeline {
             JpegWriter writer, Progress progress, int pauseCount, ProfileTimings timings)
             throws IOException, InterruptedException {
         int width = source.width(), height = source.height(), margin = look.margin();
-        int stripRows = Math.max(8, Math.min(32, 100000 / width)) & ~1; // must stay even
+        int stripRows = Math.max(8, Math.min(64, 200000 / width)) & ~1; // target ~200k pixels per strip, keep even
         int[] input = null, output = null;
         int row = 0;
         int nextPause = 1;
@@ -387,6 +389,7 @@ public class Pipeline {
                 if (timings != null) timings.pauseMs += SystemClock.elapsedRealtime() - pauseStarted;
             }
         }
+        if (timings != null) timings.stripRows = stripRows;
     }
 
     private static void pauseProcessing(Progress progress) throws InterruptedException {
