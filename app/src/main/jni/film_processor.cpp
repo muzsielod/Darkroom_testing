@@ -129,8 +129,8 @@ static inline void hue_response(int *r, int *g, int *b,
     }
     *r = rr; *g = gg; *b = bb;
 }
-static inline int composite_noise(int fine, int medium, int coarse) {
-    return ((fine * 144 + medium * 76 + coarse * 36) * 300) >> 16;
+static inline int composite_noise(int fine, int medium) {
+    return ((fine * 144 + medium * 76) * 300) >> 16;
 }
 static inline int grain_sample(int x, int y, int cell, int seed,
         const jint *cellX, const jint *weightX, const jint *weights,
@@ -156,7 +156,6 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         jintArray luminanceArray, jintArray glowPixelsArray,
         jintArray glowX0Array, jintArray glowX1Array, jintArray glowXWeightArray,
         jintArray mediumCellXArray, jintArray mediumWeightXArray, jintArray mediumWeightsArray,
-        jintArray coarseCellXArray, jintArray coarseWeightXArray, jintArray coarseWeightsArray,
         jintArray infraredScaleArray, jintArray infraredMatrixArray, jintArray parametersArray) {
 #define GET_INT(name, array) name = (array) ? env->GetIntArrayElements((array), 0) : 0
 #define GET_SHORT(name, array) name = (array) ? env->GetShortArrayElements((array), 0) : 0
@@ -167,10 +166,9 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
     jint *cx0 = 0, *cx1 = 0, *cxw = 0, *lumIn = 0, *glow = 0;
     jint *gx0 = 0, *gx1 = 0, *gxw = 0;
     jint *mCellX = 0, *mWeightX = 0, *mWeights = 0;
-    jint *cCellX = 0, *cWeightX = 0, *cWeights = 0;
     jint *irScale = 0, *irMatrix = 0, *p = 0;
-    int *medium0 = 0, *medium1 = 0, *coarse0 = 0, *coarse1 = 0;
-    int mediumLatticeY = INT_MIN, coarseLatticeY = INT_MIN;
+    int *medium0 = 0, *medium1 = 0;
+    int mediumLatticeY = INT_MIN;
     int resultOk = 1;
 
     if (!inputArray || !outputArray || !parametersArray || width <= 0 || inRows <= 0
@@ -195,8 +193,8 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         const int mbr = p[23], mbg = p[24], mbb = p[25];
         const int bwWeightR = p[26], bwWeightG = p[27], bwWeightB = p[28];
         const int irG = p[29], irR = p[30], irB = p[31];
-        const int mediumCell = p[32], mediumSeed = p[33], coarseCell = p[34], coarseSeed = p[35];
-        const int glowWidth = p[36], glowHeight = p[37];
+        const int mediumCell = p[32], mediumSeed = p[33];
+        const int glowWidth = p[34], glowHeight = p[35];
 
         GET_INT(in, inputArray); GET_INT(out, outputArray);
         GET_INT(lr, lutRArray); GET_INT(lg, lutGArray); GET_INT(lb, lutBArray);
@@ -217,7 +215,6 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         }
         if (grainAmt > 0) {
             GET_INT(mCellX, mediumCellXArray); GET_INT(mWeightX, mediumWeightXArray); GET_INT(mWeights, mediumWeightsArray);
-            GET_INT(cCellX, coarseCellXArray); GET_INT(cWeightX, coarseWeightXArray); GET_INT(cWeights, coarseWeightsArray);
         }
         if (spectral) { GET_INT(irScale, infraredScaleArray); GET_INT(irMatrix, infraredMatrixArray); }
 
@@ -228,19 +225,16 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                 || (rh > 0 && (!cbF || !crF || !cx0 || !cx1 || !cxw))
                 || (sharpAmt > 0 && !lumIn)
                 || (glowAmt > 0 && glowPixelsArray && (!glow || !gx0 || !gx1 || !gxw))
-                || (grainAmt > 0 && (!mCellX || !mWeightX || !mWeights || !cCellX || !cWeightX || !cWeights))
+                || (grainAmt > 0 && (!mCellX || !mWeightX || !mWeights))
                 || (spectral && (!irScale || !irMatrix))) {
             throw_oom(env, "Could not access native film pixel buffers");
             resultOk = 0;
         } else {
             const int mediumGrid = grainAmt > 0 ? (width + mediumCell - 1) / mediumCell + 1 : 0;
-            const int coarseGrid = grainAmt > 0 ? (width + coarseCell - 1) / coarseCell + 1 : 0;
             if (grainAmt > 0) {
                 medium0 = (int*)malloc((size_t)mediumGrid * sizeof(int));
                 medium1 = (int*)malloc((size_t)mediumGrid * sizeof(int));
-                coarse0 = (int*)malloc((size_t)coarseGrid * sizeof(int));
-                coarse1 = (int*)malloc((size_t)coarseGrid * sizeof(int));
-                if (!medium0 || !medium1 || !coarse0 || !coarse1) {
+                if (!medium0 || !medium1) {
                     jclass c = env->FindClass("java/lang/OutOfMemoryError");
                     if (c) env->ThrowNew(c, "Native grain lattice allocation failed");
                     resultOk = 0;
@@ -261,17 +255,6 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                                 fill_lattice(medium1, mediumGrid, mediumRow + 1, mediumSeed);
                             }
                             mediumLatticeY = mediumRow;
-                        }
-                        int coarseRow = gy / coarseCell;
-                        if (coarseRow != coarseLatticeY) {
-                            if (coarseRow == coarseLatticeY + 1) {
-                                int *previous = coarse0; coarse0 = coarse1; coarse1 = previous;
-                                fill_lattice(coarse1, coarseGrid, coarseRow + 1, coarseSeed);
-                            } else {
-                                fill_lattice(coarse0, coarseGrid, coarseRow, coarseSeed);
-                                fill_lattice(coarse1, coarseGrid, coarseRow + 1, coarseSeed);
-                            }
-                            coarseLatticeY = coarseRow;
                         }
                     }
                     const int hwC = (width + 1) >> 1;
@@ -376,16 +359,14 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                             const int luma = (77 * r + 151 * g + 28 * b) >> 8;
                             const int medium = grain_sample(x, gy, mediumCell, mediumSeed,
                                 mCellX, mWeightX, mWeights, medium0, medium1);
-                            const int coarse = grain_sample(x, gy, coarseCell, coarseSeed,
-                                cCellX, cWeightX, cWeights, coarse0, coarse1);
                             const int fine = noise_value(x, gy, seed);
-                            const int baseNoise = composite_noise(fine, medium, coarse);
+                            const int baseNoise = composite_noise(fine, medium);
                             const int scale = grainAmt * grainTone[luma];
                             const int delta = (baseNoise * scale) >> 16;
                             const int gainIndex = clamp8(delta + 80);
                             if (grainColour > 0 && !bw) {
-                                const int redNoise = composite_noise(noise_value(x, gy, seed ^ 0x5bd1e995), medium, coarse);
-                                const int blueNoise = composite_noise(noise_value(x, gy, seed ^ 0x1b873593), medium, coarse);
+                                const int redNoise = composite_noise(noise_value(x, gy, seed ^ 0x5bd1e995), medium);
+                                const int blueNoise = composite_noise(noise_value(x, gy, seed ^ 0x1b873593), medium);
                                 const int redDelta = (redNoise * scale) >> 16;
                                 const int blueDelta = (blueNoise * scale) >> 16;
                                 const int redBlend = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
@@ -414,8 +395,6 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
 cleanup:
     if (medium0) free(medium0);
     if (medium1) free(medium1);
-    if (coarse0) free(coarse0);
-    if (coarse1) free(coarse1);
 #define RELEASE_INT(name, array, mode) if (name) env->ReleaseIntArrayElements((array), name, mode)
 #define RELEASE_SHORT(name, array, mode) if (name) env->ReleaseShortArrayElements((array), name, mode)
     RELEASE_INT(in, inputArray, JNI_ABORT); RELEASE_INT(out, outputArray, 0);
@@ -432,8 +411,6 @@ cleanup:
     RELEASE_INT(gx1, glowX1Array, JNI_ABORT); RELEASE_INT(gxw, glowXWeightArray, JNI_ABORT);
     RELEASE_INT(mCellX, mediumCellXArray, JNI_ABORT); RELEASE_INT(mWeightX, mediumWeightXArray, JNI_ABORT);
     RELEASE_INT(mWeights, mediumWeightsArray, JNI_ABORT);
-    RELEASE_INT(cCellX, coarseCellXArray, JNI_ABORT); RELEASE_INT(cWeightX, coarseWeightXArray, JNI_ABORT);
-    RELEASE_INT(cWeights, coarseWeightsArray, JNI_ABORT);
     RELEASE_INT(irScale, infraredScaleArray, JNI_ABORT); RELEASE_INT(irMatrix, infraredMatrixArray, JNI_ABORT);
     RELEASE_INT(p, parametersArray, JNI_ABORT);
 #undef RELEASE_INT
