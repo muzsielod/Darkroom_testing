@@ -15,6 +15,7 @@ import java.util.Arrays;
 final class PixelResampler {
     private static final double HALF_PIXEL_SCALE = 1.0 / Math.sqrt(2.0);
     private static volatile boolean nativeAvailable;
+    private static volatile boolean separableAvailable;
     private static volatile String backend = "java_library_unavailable";
 
     static {
@@ -24,9 +25,18 @@ final class PixelResampler {
             System.loadLibrary("darkroom_film");
             if (validateNativeKernel()) {
                 nativeAvailable = true;
-                backend = "native_cpp";
+                try {
+                    separableAvailable = validateNativeSeparableKernel();
+                } catch (UnsatisfiedLinkError unavailable) {
+                    separableAvailable = false;
+                } catch (RuntimeException invalidKernel) {
+                    separableAvailable = false;
+                }
+                backend = separableAvailable
+                    ? "native_cpp_separable" : "native_cpp_direct_fallback";
             } else {
                 nativeAvailable = false;
+                separableAvailable = false;
                 backend = "java_fallback_validation";
             }
         } catch (UnsatisfiedLinkError unavailable) {
@@ -61,6 +71,7 @@ final class PixelResampler {
         final int stride;
         final int[] first, limit;
         final double[] weights;
+        final double[] weightSums;
 
         AxisMap(int sourceCount, int outputCount) {
             double scale = sourceCount / (double) outputCount;
@@ -74,6 +85,7 @@ final class PixelResampler {
             first = new int[outputCount];
             limit = new int[outputCount];
             weights = new double[(int) weightCount];
+            weightSums = new double[outputCount];
 
             for (int output = 0; output < outputCount; output++) {
                 // Keep the operation order identical to the former per-pixel calculation.
@@ -84,10 +96,13 @@ final class PixelResampler {
                 first[output] = sourceStart;
                 limit[output] = sourceLimit;
                 int base = output * stride;
+                double weightSum = 0.0;
                 for (int source = sourceStart; source < sourceLimit; source++) {
-                    weights[base + source - sourceStart] =
-                        Math.min(end, source + 1.0) - Math.max(start, source);
+                    double weight = Math.min(end, source + 1.0) - Math.max(start, source);
+                    weights[base + source - sourceStart] = weight;
+                    weightSum += weight;
                 }
+                weightSums[output] = weightSum;
             }
         }
     }
@@ -99,6 +114,12 @@ final class PixelResampler {
             int[] output, int outputWidth, int outputTop, int outputRows, int outputHeight,
             int[] xFirst, int[] xLimit, double[] xWeights, int xStride,
             int[] yFirst, int[] yLimit, double[] yWeights, int yStride);
+
+    private static native void nativeResampleSeparableRows(
+            int[] source, int sourceWidth, int sourceHeight, int sourceTop, int sourceRowCount,
+            int[] output, int outputWidth, int outputTop, int outputRows, int outputHeight,
+            int[] xFirst, int[] xLimit, double[] xWeights, double[] xWeightSums, int xStride,
+            int[] yFirst, int[] yLimit, double[] yWeights, double[] yWeightSums, int yStride);
 
     static int halfDimension(int sourceDimension) {
         if (sourceDimension <= 0) throw new IllegalArgumentException("Invalid source dimension");
@@ -126,6 +147,26 @@ final class PixelResampler {
         if (outputRows == 0) return;
 
         if (nativeAvailable) {
+            if (separableAvailable) {
+                try {
+                    nativeResampleSeparableRows(source, sourceWidth, sourceHeight, sourceTop,
+                        sourceRowCount, output, outputWidth, outputTop, outputRows, outputHeight,
+                        plan.horizontal.first, plan.horizontal.limit, plan.horizontal.weights,
+                        plan.horizontal.weightSums, plan.horizontal.stride,
+                        plan.vertical.first, plan.vertical.limit, plan.vertical.weights,
+                        plan.vertical.weightSums, plan.vertical.stride);
+                    return;
+                } catch (UnsatisfiedLinkError unavailable) {
+                    separableAvailable = false;
+                    backend = "native_cpp_direct_fallback";
+                } catch (OutOfMemoryError insufficientScratch) {
+                    separableAvailable = false;
+                    backend = "native_cpp_direct_fallback";
+                } catch (RuntimeException invalidPlan) {
+                    separableAvailable = false;
+                    backend = "native_cpp_direct_fallback";
+                }
+            }
             try {
                 nativeResampleRows(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
                     output, outputWidth, outputTop, outputRows, outputHeight,
@@ -136,6 +177,7 @@ final class PixelResampler {
             } catch (UnsatisfiedLinkError unavailable) {
                 // A stale or incomplete native library must not make photo development fail.
                 nativeAvailable = false;
+                separableAvailable = false;
                 backend = "java_fallback_missing_symbol";
             }
         }
@@ -198,6 +240,71 @@ final class PixelResampler {
                 top += rows;
             }
             if (!Arrays.equals(expected, actual)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Checks the two-pass filter against the established direct area resampler.
+     * Floating-point reassociation can produce occasional one-code-value differences,
+     * so the separable path is accepted only when every tested channel is within 1 LSB.
+     */
+    private static boolean validateNativeSeparableKernel() {
+        final int[][] sizes = {
+            { 7, 5 }, { 13, 11 }, { 31, 23 }, { 48, 37 }
+        };
+        int random = 0x2d19a6b3;
+        for (int test = 0; test < sizes.length; test++) {
+            int sourceWidth = sizes[test][0];
+            int sourceHeight = sizes[test][1];
+            int outputWidth = halfDimension(sourceWidth);
+            int outputHeight = halfDimension(sourceHeight);
+            int[] source = new int[sourceWidth * sourceHeight];
+            for (int i = 0; i < source.length; i++) {
+                random = random * 1664525 + 1013904223;
+                source[i] = random | 0xff000000;
+            }
+
+            Plan plan = new Plan(sourceWidth, sourceHeight, outputWidth, outputHeight);
+            int[] expected = new int[outputWidth * outputHeight];
+            resampleRowsJava(source, sourceWidth, sourceHeight, 0, sourceHeight,
+                expected, outputWidth, 0, outputHeight, outputHeight, plan);
+            int[] actual = new int[expected.length];
+
+            int top = 0;
+            while (top < outputHeight) {
+                int rows = Math.min(outputHeight - top, 1 + ((top + test) % 3));
+                double yScale = sourceHeight / (double) outputHeight;
+                int sourceTop = (int) Math.floor(top * yScale);
+                int sourceBottom = Math.min(sourceHeight,
+                    (int) Math.ceil((top + rows) * yScale));
+                int sourceRowsCount = sourceBottom - sourceTop;
+                int[] sourceStrip = new int[sourceWidth * sourceRowsCount];
+                System.arraycopy(source, sourceTop * sourceWidth, sourceStrip,
+                    0, sourceStrip.length);
+                int[] outputStrip = new int[outputWidth * rows];
+
+                nativeResampleSeparableRows(sourceStrip, sourceWidth, sourceHeight,
+                    sourceTop, sourceRowsCount, outputStrip, outputWidth, top, rows,
+                    outputHeight, plan.horizontal.first, plan.horizontal.limit,
+                    plan.horizontal.weights, plan.horizontal.weightSums, plan.horizontal.stride,
+                    plan.vertical.first, plan.vertical.limit, plan.vertical.weights,
+                    plan.vertical.weightSums, plan.vertical.stride);
+                System.arraycopy(outputStrip, 0, actual, top * outputWidth, outputStrip.length);
+                top += rows;
+            }
+            if (!withinOneCodeValue(expected, actual)) return false;
+        }
+        return true;
+    }
+
+    private static boolean withinOneCodeValue(int[] expected, int[] actual) {
+        if (expected.length != actual.length) return false;
+        for (int i = 0; i < expected.length; i++) {
+            int a = expected[i], b = actual[i];
+            if (Math.abs(((a >>> 16) & 255) - ((b >>> 16) & 255)) > 1
+                    || Math.abs(((a >>> 8) & 255) - ((b >>> 8) & 255)) > 1
+                    || Math.abs((a & 255) - (b & 255)) > 1) return false;
         }
         return true;
     }
