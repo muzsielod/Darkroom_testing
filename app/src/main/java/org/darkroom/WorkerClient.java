@@ -18,7 +18,7 @@ import java.io.IOException;
 import java.util.NoSuchElementException;
 
 final class WorkerClient {
-    interface MemoryProgress extends Pipeline.Progress {
+    interface MemoryProgress extends Pipeline.ProfileProgress {
         void onWorkerMemory(int pid, long bytes, String stage, int percent);
         void onWorkerExit(int pid, long bytes);
     }
@@ -34,7 +34,7 @@ final class WorkerClient {
     private boolean linked;
     private boolean dead, resultReceived, cancelSent;
     private int result;
-    private String error = "", stage;
+    private String error = "", stage, profileSummary;
     private int percent, pid;
     private long nativeBytes;
 
@@ -93,7 +93,7 @@ final class WorkerClient {
                 catch (RemoteException e) { throw new WorkerFailure("Cannot send worker request: " + e); }
             }
             for (;;) {
-                String nextStage;
+                String nextStage, nextProfile;
                 int nextPercent, nextPid;
                 long nextNative;
                 boolean unbind;
@@ -102,6 +102,7 @@ final class WorkerClient {
                     unbind = resultReceived && bound;
                     if (dead) break;
                     nextStage = stage; stage = null;
+                    nextProfile = profileSummary; profileSummary = null;
                     nextPercent = percent; nextPid = pid; nextNative = nativeBytes;
                 }
                 if (unbind) {
@@ -114,6 +115,11 @@ final class WorkerClient {
                             ((MemoryProgress) progress).onWorkerMemory(nextPid, nextNative, nextStage, nextPercent);
                         progress.onStage(nextStage, nextPercent);
                     } catch (RuntimeException e) { callbackFailure = e; }
+                }
+                if (nextProfile != null && callbackFailure == null
+                        && progress instanceof Pipeline.ProfileProgress) {
+                    try { ((Pipeline.ProfileProgress) progress).onProfile(nextProfile); }
+                    catch (RuntimeException e) { callbackFailure = e; }
                 }
                 if (!cancelSent && !resultReceived && (interrupted || callbackFailure != null || progress.isCancelled())) {
                     synchronized (monitor) {
@@ -155,6 +161,8 @@ final class WorkerClient {
                 Bundle data = message.getData();
                 stage = data.getString("stage"); percent = data.getInt("percent");
                 pid = data.getInt("pid"); nativeBytes = data.getLong("native");
+            } else if (message.what == DevelopWorkerService.PROFILE) {
+                profileSummary = message.getData().getString("summary");
             } else if (message.what == DevelopWorkerService.RESULT && !resultReceived) {
                 resultReceived = true; result = message.arg1;
                 error = message.getData().getString("error");
