@@ -5,14 +5,25 @@ package org.darkroom;
 
 /**
  * Area resampling helpers used by the strip-based half-pixel-count export path.
- * The output dimensions are scaled by sqrt(1/2), preserving aspect ratio while
- * reducing total pixels by 50% rather than reducing each dimension by 50%.
  *
- * Sampling geometry is immutable and reusable. The precomputed weights use the same
- * double-precision expressions and accumulation order as the original implementation.
+ * The native implementation mirrors the Java calculation, including double precision,
+ * source traversal order and positive-value Math.round semantics. The Java implementation
+ * remains the compatibility fallback.
  */
 final class PixelResampler {
     private static final double HALF_PIXEL_SCALE = 1.0 / Math.sqrt(2.0);
+    private static volatile boolean nativeAvailable;
+
+    static {
+        try {
+            // FilmLook uses this same library. Loading it here makes the resampler available
+            // before FilmLook is constructed, without introducing another native library.
+            System.loadLibrary("darkroom_film");
+            nativeAvailable = true;
+        } catch (UnsatisfiedLinkError unavailable) {
+            nativeAvailable = false;
+        }
+    }
 
     /** Immutable source-to-output geometry for one image size. */
     static final class Plan {
@@ -32,8 +43,8 @@ final class PixelResampler {
         }
     }
 
-    /** Per-output-coordinate source bounds and the exact area overlap for each source sample. */
-    private static final class AxisMap {
+    /** Package-visible arrays are passed directly to JNI; their contents are immutable. */
+    static final class AxisMap {
         final int stride;
         final int[] first, limit;
         final double[] weights;
@@ -70,15 +81,18 @@ final class PixelResampler {
 
     private PixelResampler() { }
 
+    private static native void nativeResampleRows(
+            int[] source, int sourceWidth, int sourceHeight, int sourceTop, int sourceRowCount,
+            int[] output, int outputWidth, int outputTop, int outputRows, int outputHeight,
+            int[] xFirst, int[] xLimit, double[] xWeights, int xStride,
+            int[] yFirst, int[] yLimit, double[] yWeights, int yStride);
+
     static int halfDimension(int sourceDimension) {
         if (sourceDimension <= 0) throw new IllegalArgumentException("Invalid source dimension");
         return Math.max(1, (int) Math.round(sourceDimension * HALF_PIXEL_SCALE));
     }
 
-    /**
-     * Compatibility entry point. Callers processing multiple strips should build a Plan once
-     * and use the overload below so coordinate and overlap calculations are not repeated.
-     */
+    /** Compatibility entry point. Callers processing multiple strips should build a Plan once. */
     static void resampleRows(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
             int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
             int outputHeight) {
@@ -89,13 +103,42 @@ final class PixelResampler {
 
     /**
      * Area-averages output rows using immutable precomputed geometry. Source pixels outside
-     * the supplied source-row window are never accessed. Weighted sums retain the original
-     * source-row/source-column iteration order to preserve exact 8-bit output values.
+     * the supplied source-row window are never accessed.
      */
     static void resampleRows(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
             int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
             int outputHeight, Plan plan) {
-        if (source == null || output == null || plan == null || sourceWidth <= 0 || sourceHeight <= 0
+        validateArguments(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
+            output, outputWidth, outputTop, outputRows, outputHeight, plan);
+        if (outputRows == 0) return;
+
+        if (nativeAvailable) {
+            try {
+                nativeResampleRows(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
+                    output, outputWidth, outputTop, outputRows, outputHeight,
+                    plan.horizontal.first, plan.horizontal.limit, plan.horizontal.weights,
+                    plan.horizontal.stride, plan.vertical.first, plan.vertical.limit,
+                    plan.vertical.weights, plan.vertical.stride);
+                return;
+            } catch (UnsatisfiedLinkError unavailable) {
+                // A stale or incomplete native library must not make photo development fail.
+                nativeAvailable = false;
+            }
+        }
+
+        resampleRowsJava(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
+            output, outputWidth, outputTop, outputRows, outputHeight, plan);
+    }
+
+    static String backendName() {
+        return nativeAvailable ? "native_cpp" : "java";
+    }
+
+    private static void validateArguments(int[] source, int sourceWidth, int sourceHeight,
+            int sourceTop, int sourceRowCount, int[] output, int outputWidth, int outputTop,
+            int outputRows, int outputHeight, Plan plan) {
+        if (source == null || output == null || plan == null
+                || sourceWidth <= 0 || sourceHeight <= 0
                 || outputWidth <= 0 || outputHeight <= 0 || sourceTop < 0
                 || outputTop < 0 || outputRows < 0 || outputTop + outputRows > outputHeight
                 || sourceRowCount < 0 || sourceTop + sourceRowCount > sourceHeight
@@ -105,7 +148,12 @@ final class PixelResampler {
                 || plan.outputWidth != outputWidth || plan.outputHeight != outputHeight) {
             throw new IllegalArgumentException("Invalid resampling arguments");
         }
+    }
 
+    /** Exact Java fallback and reference path retained for devices without the native symbol. */
+    private static void resampleRowsJava(int[] source, int sourceWidth, int sourceHeight,
+            int sourceTop, int sourceRowCount, int[] output, int outputWidth, int outputTop,
+            int outputRows, int outputHeight, Plan plan) {
         AxisMap xMap = plan.horizontal;
         AxisMap yMap = plan.vertical;
         for (int oy = outputTop; oy < outputTop + outputRows; oy++) {
