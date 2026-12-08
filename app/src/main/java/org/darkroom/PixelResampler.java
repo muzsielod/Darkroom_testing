@@ -140,8 +140,8 @@ final class PixelResampler {
         if (source == null || output == null || plan == null
                 || sourceWidth <= 0 || sourceHeight <= 0
                 || outputWidth <= 0 || outputHeight <= 0 || sourceTop < 0
-                || outputTop < 0 || outputRows < 0 || outputTop + outputRows > outputHeight
-                || sourceRowCount < 0 || sourceTop + sourceRowCount > sourceHeight
+                || outputTop < 0 || outputRows < 0 || (long) outputTop + outputRows > outputHeight
+                || sourceRowCount < 0 || (long) sourceTop + sourceRowCount > sourceHeight
                 || (long) source.length < (long) sourceWidth * sourceRowCount
                 || (long) output.length < (long) outputWidth * outputRows
                 || plan.sourceWidth != sourceWidth || plan.sourceHeight != sourceHeight
