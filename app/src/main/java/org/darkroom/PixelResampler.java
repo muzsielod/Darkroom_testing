@@ -277,7 +277,9 @@ final class PixelResampler {
 
             int top = 0;
             while (top < outputHeight) {
-                int rows = Math.min(outputHeight - top, 1 + ((top + test) % 3));
+                int rows = test >= sizes.length - 2
+                    ? Math.min(outputHeight - top, 64)
+                    : Math.min(outputHeight - top, 1 + ((top + test) % 3));
                 double yScale = sourceHeight / (double) outputHeight;
                 int sourceTop = (int) Math.floor(top * yScale);
                 int sourceBottom = Math.min(sourceHeight,
