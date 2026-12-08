@@ -34,7 +34,7 @@ public class FilmLook {
             int[] input, int width, int inRows, int topRows, int rows, int[] output, int y0,
             int[] lutR, int[] lutG, int[] lutB, int[] saturation, int[] grainTone,
             int[] hueShift, int[] hueSat, int[] srgbToLinear, int[] linearToSrgb,
-            byte[] screenLinearTable, int[] grainGain,
+            byte[] screenLinearTable, byte[] densityGrainTable,
             short[] cbFiltered, short[] crFiltered, int[] chromaX0, int[] chromaX1, int[] chromaXWeight,
             int[] luminance, int[] glowPixels, int[] glowX0, int[] glowX1, int[] glowXWeight,
             int[] mediumCellX, int[] mediumWeightX, int[] mediumWeights,
@@ -51,6 +51,9 @@ public class FilmLook {
     private static final int[] GRAIN_GAIN = makeGrainGainTable();
     private static final int[] SRGB_TO_LINEAR = makeSrgbToLinearTable();
     private static final int[] LINEAR_TO_SRGB = makeLinearToSrgbTable();
+    // Exact per-channel density-grain result for each grain gain index and input code.
+    // The native kernel uses this to avoid three integer divisions per pixel.
+    private static final byte[] DENSITY_GRAIN_TABLE = makeDensityGrainTable();
     // Exact 256x256 lookup for the existing linear-light screen blend. This avoids
     // repeated 64-bit divisions in the innermost native pixel loop.
     private static final byte[] SCREEN_LINEAR_TABLE = makeScreenLinearTable();
@@ -605,6 +608,24 @@ public class FilmLook {
         return table;
     }
 
+    private static byte[] makeDensityGrainTable() {
+        byte[] table = new byte[GRAIN_GAIN.length * 256];
+        for (int gainIndex = 0; gainIndex < GRAIN_GAIN.length; gainIndex++) {
+            int gain = GRAIN_GAIN[gainIndex];
+            for (int value = 0; value < 256; value++) {
+                int result = value;
+                if (gain != 256) {
+                    int linear = (SRGB_TO_LINEAR[value] * gain + 128) >> 8;
+                    if (linear > 65535) linear = 65535;
+                    int index = (linear * 4096 + 32767) / 65535;
+                    result = LINEAR_TO_SRGB[index];
+                }
+                table[(gainIndex << 8) | value] = (byte) result;
+            }
+        }
+        return table;
+    }
+
     private static int applyDensityGrain(int value, int gain) {
         if (gain == 256) return value;
         int linear = (SRGB_TO_LINEAR[value] * gain + 128) >> 8;
@@ -643,7 +664,7 @@ public class FilmLook {
                 nativeProcess(in, w, inRows, topRows, rows, out, y0,
                     lutR, lutG, lutB, satTab, grainTone,
                     hueShiftTable, hueSatTable, SRGB_TO_LINEAR, LINEAR_TO_SRGB,
-                    SCREEN_LINEAR_TABLE, GRAIN_GAIN,
+                    SCREEN_LINEAR_TABLE, DENSITY_GRAIN_TABLE,
                     cbF, crF, xa, xb, xw, lumIn,
                     glow, gx1, gx2, gwx,
                     grainAmt > 0 ? grainMedium.cellX : null,

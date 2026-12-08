@@ -129,14 +129,6 @@ static inline void hue_response(int *r, int *g, int *b,
     }
     *r = rr; *g = gg; *b = bb;
 }
-static inline int density_grain(int value, int gain, const jint *srgbToLinear,
-        const jint *linearToSrgb) {
-    if (gain == 256) return value;
-    int linear = (srgbToLinear[value] * gain + 128) >> 8;
-    if (linear > 65535) linear = 65535;
-    int index = (linear * 4096 + 32767) / 65535;
-    return linearToSrgb[index];
-}
 static inline int composite_noise(int fine, int medium, int coarse) {
     return ((fine * 144 + medium * 76 + coarse * 36) * 300) >> 16;
 }
@@ -158,7 +150,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         jintArray saturationArray, jintArray grainToneArray,
         jintArray hueShiftArray, jintArray hueSatArray,
         jintArray srgbToLinearArray, jintArray linearToSrgbArray,
-        jbyteArray screenLinearArray, jintArray grainGainArray,
+        jbyteArray screenLinearArray, jbyteArray densityGrainArray,
         jshortArray cbFilteredArray, jshortArray crFilteredArray,
         jintArray chromaX0Array, jintArray chromaX1Array, jintArray chromaXWeightArray,
         jintArray luminanceArray, jintArray glowPixelsArray,
@@ -169,8 +161,8 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
 #define GET_INT(name, array) name = (array) ? env->GetIntArrayElements((array), 0) : 0
 #define GET_SHORT(name, array) name = (array) ? env->GetShortArrayElements((array), 0) : 0
     jint *in = 0, *out = 0, *lr = 0, *lg = 0, *lb = 0, *sat = 0, *grainTone = 0;
-    jint *hueShift = 0, *hueSat = 0, *s2l = 0, *l2s = 0, *grainGain = 0;
-    jbyte *screenLinear = 0;
+    jint *hueShift = 0, *hueSat = 0, *s2l = 0, *l2s = 0;
+    jbyte *screenLinear = 0, *densityGrain = 0;
     jshort *cbF = 0, *crF = 0;
     jint *cx0 = 0, *cx1 = 0, *cxw = 0, *lumIn = 0, *glow = 0;
     jint *gx0 = 0, *gx1 = 0, *gxw = 0;
@@ -212,7 +204,8 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         GET_INT(hueShift, hueShiftArray); GET_INT(hueSat, hueSatArray);
         GET_INT(s2l, srgbToLinearArray); GET_INT(l2s, linearToSrgbArray);
         screenLinear = screenLinearArray ? env->GetByteArrayElements(screenLinearArray, 0) : 0;
-        GET_INT(grainGain, grainGainArray);
+        if (grainAmt > 0) densityGrain = densityGrainArray
+            ? env->GetByteArrayElements(densityGrainArray, 0) : 0;
         if (rh > 0) {
             GET_SHORT(cbF, cbFilteredArray); GET_SHORT(crF, crFilteredArray);
             GET_INT(cx0, chromaX0Array); GET_INT(cx1, chromaX1Array); GET_INT(cxw, chromaXWeightArray);
@@ -229,7 +222,8 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         if (spectral) { GET_INT(irScale, infraredScaleArray); GET_INT(irMatrix, infraredMatrixArray); }
 
         if (env->ExceptionCheck() || !in || !out || !lr || !lg || !lb || !sat || !grainTone
-                || !s2l || !l2s || !screenLinear || !grainGain
+                || !s2l || !l2s || !screenLinear
+                || (grainAmt > 0 && !densityGrain)
                 || (hueResponse && (!hueShift || !hueSat))
                 || (rh > 0 && (!cbF || !crF || !cx0 || !cx1 || !cxw))
                 || (sharpAmt > 0 && !lumIn)
@@ -389,7 +383,6 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                             const int scale = grainAmt * grainTone[luma];
                             const int delta = (baseNoise * scale) >> 16;
                             const int gainIndex = clamp8(delta + 80);
-                            const int gain = grainGain[gainIndex];
                             if (grainColour > 0 && !bw) {
                                 const int redNoise = composite_noise(noise_value(x, gy, seed ^ 0x5bd1e995), medium, coarse);
                                 const int blueNoise = composite_noise(noise_value(x, gy, seed ^ 0x1b873593), medium, coarse);
@@ -397,15 +390,15 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                                 const int blueDelta = (blueNoise * scale) >> 16;
                                 const int redBlend = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
                                 const int blueBlend = (delta * (256 - grainColour) + blueDelta * grainColour) >> 8;
-                                const int redGain = grainGain[clamp8(redBlend + 80)];
-                                const int blueGain = grainGain[clamp8(blueBlend + 80)];
-                                r = density_grain(r, redGain, s2l, l2s);
-                                g = density_grain(g, gain, s2l, l2s);
-                                b = density_grain(b, blueGain, s2l, l2s);
+                                const int redIndex = clamp8(redBlend + 80);
+                                const int blueIndex = clamp8(blueBlend + 80);
+                                r = (uint8_t)densityGrain[(redIndex << 8) | r];
+                                g = (uint8_t)densityGrain[(gainIndex << 8) | g];
+                                b = (uint8_t)densityGrain[(blueIndex << 8) | b];
                             } else {
-                                r = density_grain(r, gain, s2l, l2s);
-                                g = density_grain(g, gain, s2l, l2s);
-                                b = density_grain(b, gain, s2l, l2s);
+                                r = (uint8_t)densityGrain[(gainIndex << 8) | r];
+                                g = (uint8_t)densityGrain[(gainIndex << 8) | g];
+                                b = (uint8_t)densityGrain[(gainIndex << 8) | b];
                             }
                         }
                         out[j * width + x] = (jint)(0xFF000000U
@@ -430,8 +423,8 @@ cleanup:
     RELEASE_INT(sat, saturationArray, JNI_ABORT); RELEASE_INT(grainTone, grainToneArray, JNI_ABORT);
     RELEASE_INT(hueShift, hueShiftArray, JNI_ABORT); RELEASE_INT(hueSat, hueSatArray, JNI_ABORT);
     RELEASE_INT(s2l, srgbToLinearArray, JNI_ABORT); RELEASE_INT(l2s, linearToSrgbArray, JNI_ABORT);
-    RELEASE_INT(grainGain, grainGainArray, JNI_ABORT);
     if (screenLinear) env->ReleaseByteArrayElements(screenLinearArray, screenLinear, JNI_ABORT);
+    if (densityGrain) env->ReleaseByteArrayElements(densityGrainArray, densityGrain, JNI_ABORT);
     RELEASE_SHORT(cbF, cbFilteredArray, JNI_ABORT); RELEASE_SHORT(crF, crFilteredArray, JNI_ABORT);
     RELEASE_INT(cx0, chromaX0Array, JNI_ABORT); RELEASE_INT(cx1, chromaX1Array, JNI_ABORT); RELEASE_INT(cxw, chromaXWeightArray, JNI_ABORT);
     RELEASE_INT(lumIn, luminanceArray, JNI_ABORT);
