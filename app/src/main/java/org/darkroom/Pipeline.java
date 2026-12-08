@@ -48,12 +48,13 @@ public class Pipeline {
     /** Cumulative wall-clock timings, in milliseconds, for one development operation. */
     private static final class ProfileTimings {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
-        long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs;
+        long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
 
         String summary() {
             return "total_ms=" + totalMs
                 + " decoder_init_ms=" + decoderInitMs
                 + " decode_ms=" + decodeMs
+                + " resample_plan_ms=" + resamplePlanMs
                 + " resample_ms=" + resampleMs
                 + " halation_ms=" + halationMs
                 + " setup_ms=" + setupMs
@@ -167,8 +168,16 @@ public class Pipeline {
                     }
                 }
             };
-            PixelSource output = fullRes ? decoded : new ResampledPixelSource(decoded,
-                PixelResampler.halfDimension(sourceWidth), PixelResampler.halfDimension(sourceHeight), timings);
+            PixelSource output;
+            if (fullRes) {
+                output = decoded;
+            } else {
+                long planStarted = SystemClock.elapsedRealtime();
+                output = new ResampledPixelSource(decoded,
+                    PixelResampler.halfDimension(sourceWidth),
+                    PixelResampler.halfDimension(sourceHeight), timings);
+                timings.resamplePlanMs += SystemClock.elapsedRealtime() - planStarted;
+            }
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
                 processingPauses(fullRes), output, timings);
         } finally {
@@ -261,11 +270,13 @@ public class Pipeline {
                 timings.halationMs += SystemClock.elapsedRealtime() - halationStarted;
             }
             checkCancelled(p);
+            long writerSetupStarted = SystemClock.elapsedRealtime();
             String comment = filmComment(st, s, W, H);
             byte[] exif = JpegExif.create(glowFile, comment, W, H);
             target = openOutput(context, tmp);
             fo = new BufferedOutputStream(target.stream, 1 << 16);
             JpegWriter jw = new JpegWriter(fo, W, H, 92, comment, exif);
+            timings.setupMs += SystemClock.elapsedRealtime() - writerSetupStarted;
             writeDevelopedRows(source, look, imprint, jw, p, pauseCount, timings);
 
             p.onStage("Saving", 97);
