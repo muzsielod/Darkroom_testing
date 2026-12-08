@@ -16,7 +16,7 @@ import java.io.IOException;
 
 /** A bound, single-use process. Its death is the cleanup barrier for the next image. */
 public final class DevelopWorkerService extends Service {
-    static final int START = 1, CANCEL = 2, STAGE = 4, RESULT = 5;
+    static final int START = 1, CANCEL = 2, STAGE = 4, RESULT = 5, PROFILE = 6;
     private volatile boolean cancelled;
     private volatile boolean finished;
     private boolean started;
@@ -52,7 +52,7 @@ public final class DevelopWorkerService extends Service {
             String scratch = job.getString("scratch");
             MemoryGuard.check(this, source);
             Pipeline.process(this, source, output, scratch == null ? null : new File(scratch),
-                WorkerJob.film(job), WorkerJob.settings(job), new Pipeline.Progress() {
+                WorkerJob.film(job), WorkerJob.settings(job), new Pipeline.ProfileProgress() {
                     private int lastPercent = -1;
                     private String lastStage = "";
                     public void onStage(String stage, int percent) {
@@ -61,6 +61,7 @@ public final class DevelopWorkerService extends Service {
                         sendProgress(reply, stage, percent);
                     }
                     public boolean isCancelled() { return cancelled; }
+                    public void onProfile(String summary) { sendProfile(reply, summary); }
                 }, job.getBoolean("full"), job.getBoolean("imprint"));
             if (!DiagnosticQueue.completeJpeg(output)) throw new IOException("Output JPEG has no end marker");
         } catch (InterruptedException e) {
@@ -86,6 +87,15 @@ public final class DevelopWorkerService extends Service {
         data.putString("stage", stage); data.putInt("percent", percent);
         data.putLong("native", Debug.getNativeHeapAllocatedSize());
         data.putInt("pid", android.os.Process.myPid());
+        msg.setData(data);
+        try { reply.send(msg); }
+        catch (RemoteException e) { cancelled = true; }
+    }
+
+    private void sendProfile(Messenger reply, String summary) {
+        Message msg = Message.obtain(null, PROFILE);
+        Bundle data = new Bundle();
+        data.putString("summary", summary);
         msg.setData(data);
         try { reply.send(msg); }
         catch (RemoteException e) { cancelled = true; }
