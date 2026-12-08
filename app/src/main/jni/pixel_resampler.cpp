@@ -331,6 +331,20 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         }
         if (invalidPlan) break;
 
+        /* Validate the completed cache once per output row, not once per pixel.
+           The cache is immutable until the next output row starts, so repeating this
+           check inside the pixel loop adds no safety and costs O(width * supportRows). */
+        jint validationSlot = firstSlot;
+        for (jint sy = sy0; sy < sy1; ++sy) {
+            if (cachedSourceRows[validationSlot] != sy) {
+                invalidPlan = 1;
+                break;
+            }
+            ++validationSlot;
+            if (validationSlot == ringRows) validationSlot = 0;
+        }
+        if (invalidPlan) break;
+
         /* Same vertical multiplication and accumulation order as the full-buffer version. */
         for (jint ox = 0; ox < outputWidth; ++ox) {
             jint slot = firstSlot;
@@ -343,10 +357,6 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
 
             double red = 0.0, green = 0.0, blue = 0.0;
             for (jint sy = sy0; sy < sy1; ++sy) {
-                if (cachedSourceRows[slot] != sy) {
-                    invalidPlan = 1;
-                    break;
-                }
                 const double weight = yWeights[yWeightBase + sy - sy0];
                 const ResampleRgb &sample =
                     horizontal[(size_t)slot * outputWidth + ox];
@@ -356,7 +366,6 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 ++slot;
                 if (slot == ringRows) slot = 0;
             }
-            if (invalidPlan) break;
 
             // Positive channel values: truncation after +0.5 matches Java Math.round.
             jint r = (jint)(red / total + 0.5);
