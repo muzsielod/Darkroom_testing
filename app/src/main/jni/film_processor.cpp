@@ -25,17 +25,28 @@ static inline int lerp4(int a, int b, int c, int d, int wx, int wy) {
     return (((a * (256 - wx) + b * wx) * (256 - wy))
         + ((c * (256 - wx) + d * wx) * wy)) >> 16;
 }
-static inline int hash_noise(int x, int y, int seed) {
-    uint32_t h = ((uint32_t)x * 0x27d4eb2dU)
-        ^ ((uint32_t)y * 0x165667b1U) ^ (uint32_t)seed;
+// Coordinate multipliers and offsets used by the deterministic grain hash.
+// Keeping the y/seed terms outside the pixel loop preserves the exact 32-bit hash
+// while avoiding repeated coordinate multiplications for each grain channel.
+static const uint32_t NOISE_X_STEP = 0x27d4eb2dU;
+static const uint32_t NOISE_Y_STEP = 0x165667b1U;
+static const uint32_t NOISE_X_OFFSET = 977U * NOISE_X_STEP;
+static const uint32_t NOISE_Y_OFFSET = 313U * NOISE_Y_STEP;
+
+static inline int hash_noise_from_base(uint32_t h) {
     h = (h ^ (h >> 15)) * 0x85ebca6bU;
     h ^= h >> 13;
     h *= 0xc2b2ae35U;
     return (int)(h ^ (h >> 16));
 }
-static inline int noise_value(int x, int y, int seed) {
-    return (hash_noise(x, y, seed) & 255)
-        + (hash_noise(x + 977, y + 313, seed) & 255) - 255;
+
+// ySeedBase = (y * NOISE_Y_STEP) ^ seed; the offset base uses y + 313.
+// xTerm is advanced by NOISE_X_STEP for each pixel, so this is bit-identical
+// to the original hash_noise(x, y, seed) + hash_noise(x + 977, y + 313, seed).
+static inline int noise_value_from_bases(uint32_t xTerm,
+        uint32_t ySeedBase, uint32_t ySeedOffsetBase) {
+    return (hash_noise_from_base(xTerm ^ ySeedBase) & 255)
+        + (hash_noise_from_base((xTerm + NOISE_X_OFFSET) ^ ySeedOffsetBase) & 255) - 255;
 }
 static inline int monochrome_luma(int r, int g, int b, int wr, int wg, int wb,
         const jint *srgbToLinear, const jint *linearToSrgb) {
@@ -132,11 +143,11 @@ static inline void hue_response(int *r, int *g, int *b,
 static inline int composite_noise(int fine, int medium, int coarse) {
     return ((fine * 144 + medium * 76 + coarse * 36) * 300) >> 16;
 }
-static inline int grain_sample(int x, int y, int cell, int seed,
-        const jint *cellX, const jint *weightX, const jint *weights,
-        int *row0, int *row1) {
-    int cx = cellX[x], wy = weights[y % cell];
-    return lerp4(row0[cx], row0[cx + 1], row1[cx], row1[cx + 1], weightX[x], wy);
+static inline int grain_sample(int x, int verticalWeight,
+        const jint *cellX, const jint *weightX, int *row0, int *row1) {
+    const int cx = cellX[x];
+    return lerp4(row0[cx], row0[cx + 1], row1[cx], row1[cx + 1],
+        weightX[x], verticalWeight);
 }
 static inline void fill_lattice(int *row, int width, int y, int seed) {
     for (int x = 0; x < width; ++x) row[x] = noise_value(x, y, seed);
@@ -250,6 +261,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
             if (resultOk) {
                 for (int j = 0; j < rows; ++j) {
                     const int ri = j + topRows, gy = y0 + j;
+                    int mediumYWeight = 0, coarseYWeight = 0;
                     if (grainAmt > 0) {
                         int mediumRow = gy / mediumCell;
                         if (mediumRow != mediumLatticeY) {
@@ -273,7 +285,23 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                             }
                             coarseLatticeY = coarseRow;
                         }
+                        // These values depend only on the current row; don't calculate y % cell
+                        // for every pixel in the grain sampling path.
+                        mediumYWeight = mWeights[gy % mediumCell];
+                        coarseYWeight = cWeights[gy % coarseCell];
                     }
+                    const uint32_t noiseYTerm = (uint32_t)gy * NOISE_Y_STEP;
+                    const uint32_t noiseYOffsetTerm = noiseYTerm + NOISE_Y_OFFSET;
+                    const uint32_t fineNoiseSeed = (uint32_t)seed;
+                    const uint32_t fineNoiseBase = noiseYTerm ^ fineNoiseSeed;
+                    const uint32_t fineNoiseOffsetBase = noiseYOffsetTerm ^ fineNoiseSeed;
+                    const uint32_t redNoiseSeed = fineNoiseSeed ^ 0x5bd1e995U;
+                    const uint32_t redNoiseBase = noiseYTerm ^ redNoiseSeed;
+                    const uint32_t redNoiseOffsetBase = noiseYOffsetTerm ^ redNoiseSeed;
+                    const uint32_t blueNoiseSeed = fineNoiseSeed ^ 0x1b873593U;
+                    const uint32_t blueNoiseBase = noiseYTerm ^ blueNoiseSeed;
+                    const uint32_t blueNoiseOffsetBase = noiseYOffsetTerm ^ blueNoiseSeed;
+                    uint32_t noiseXTerm = 0U;
                     const int hwC = (width + 1) >> 1;
                     const int hrC = (inRows + 1) >> 1;
                     int ca = (ri - 1) >> 1;
@@ -374,18 +402,21 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
 
                         if (grainAmt > 0) {
                             const int luma = (77 * r + 151 * g + 28 * b) >> 8;
-                            const int medium = grain_sample(x, gy, mediumCell, mediumSeed,
-                                mCellX, mWeightX, mWeights, medium0, medium1);
-                            const int coarse = grain_sample(x, gy, coarseCell, coarseSeed,
-                                cCellX, cWeightX, cWeights, coarse0, coarse1);
-                            const int fine = noise_value(x, gy, seed);
+                            const int medium = grain_sample(x, mediumYWeight,
+                                mCellX, mWeightX, medium0, medium1);
+                            const int coarse = grain_sample(x, coarseYWeight,
+                                cCellX, cWeightX, coarse0, coarse1);
+                            const int fine = noise_value_from_bases(noiseXTerm,
+                                fineNoiseBase, fineNoiseOffsetBase);
                             const int baseNoise = composite_noise(fine, medium, coarse);
                             const int scale = grainAmt * grainTone[luma];
                             const int delta = (baseNoise * scale) >> 16;
                             const int gainIndex = clamp8(delta + 80);
                             if (grainColour > 0 && !bw) {
-                                const int redNoise = composite_noise(noise_value(x, gy, seed ^ 0x5bd1e995), medium, coarse);
-                                const int blueNoise = composite_noise(noise_value(x, gy, seed ^ 0x1b873593), medium, coarse);
+                                const int redNoise = composite_noise(noise_value_from_bases(noiseXTerm,
+                                    redNoiseBase, redNoiseOffsetBase), medium, coarse);
+                                const int blueNoise = composite_noise(noise_value_from_bases(noiseXTerm,
+                                    blueNoiseBase, blueNoiseOffsetBase), medium, coarse);
                                 const int redDelta = (redNoise * scale) >> 16;
                                 const int blueDelta = (blueNoise * scale) >> 16;
                                 const int redBlend = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
@@ -405,6 +436,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                             | ((uint32_t)clamp8(r) << 16)
                             | ((uint32_t)clamp8(g) << 8)
                             | (uint32_t)clamp8(b));
+                        if (grainAmt > 0) noiseXTerm += NOISE_X_STEP;
                     }
                 }
             }
