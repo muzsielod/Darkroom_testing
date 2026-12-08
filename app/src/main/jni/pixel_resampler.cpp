@@ -6,6 +6,7 @@
  */
 #include <jni.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 static void throw_illegal_argument(JNIEnv *env, const char *message) {
     if (env->ExceptionCheck()) return;
@@ -32,7 +33,7 @@ Java_org_darkroom_PixelResampler_nativeResampleRows(JNIEnv *env, jclass,
     if (!sourceArray || !outputArray || !xFirstArray || !xLimitArray || !xWeightsArray
             || !yFirstArray || !yLimitArray || !yWeightsArray
             || sourceWidth <= 0 || sourceHeight <= 0 || outputWidth <= 0 || outputHeight <= 0
-            || sourceTop < 0 || sourceRowCount < 0
+            || sourceTop < 0 || sourceRowCount <= 0
             || (int64_t)sourceTop + sourceRowCount > sourceHeight
             || outputTop < 0 || outputRows < 0
             || (int64_t)outputTop + outputRows > outputHeight
