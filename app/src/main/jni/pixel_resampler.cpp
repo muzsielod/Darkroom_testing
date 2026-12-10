@@ -376,38 +376,49 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             (jlong)(resampler_monotonic_ns() - validationStarted);
         if (invalidPlan) break;
 
-        /* Same vertical multiplication and accumulation order as the full-buffer version. */
+        /* Accumulate vertical support row-by-row, keeping each horizontal row contiguous.
+           Each channel still receives samples in the same increasing-sy order as before. */
+        uint64_t verticalStarted = collectTimings ? resampler_monotonic_ns() : 0;
         for (jint ox = 0; ox < outputWidth; ++ox) {
-            jint slot = firstSlot;
+            vertical[ox].red = 0.0;
+            vertical[ox].green = 0.0;
+            vertical[ox].blue = 0.0;
+        }
+
+        jint slot = firstSlot;
+        for (jint sy = sy0; sy < sy1; ++sy) {
+            const double weight = yWeights[yWeightBase + sy - sy0];
+            const ResampleRgb *horizontalRow =
+                horizontal + (size_t)slot * outputWidth;
+            for (jint ox = 0; ox < outputWidth; ++ox) {
+                vertical[ox].red += horizontalRow[ox].red * weight;
+                vertical[ox].green += horizontalRow[ox].green * weight;
+                vertical[ox].blue += horizontalRow[ox].blue * weight;
+            }
+            ++slot;
+            if (slot == ringRows) slot = 0;
+        }
+
+        for (jint ox = 0; ox < outputWidth; ++ox) {
             const double horizontalTotal = xWeightSums[ox];
             const double total = horizontalTotal * verticalTotal;
             if (!(horizontalTotal > 0.0) || !(total > 0.0)) {
                 invalidPlan = 1;
                 break;
             }
-
-            double red = 0.0, green = 0.0, blue = 0.0;
-            for (jint sy = sy0; sy < sy1; ++sy) {
-                const double weight = yWeights[yWeightBase + sy - sy0];
-                const ResampleRgb &sample =
-                    horizontal[(size_t)slot * outputWidth + ox];
-                red += sample.red * weight;
-                green += sample.green * weight;
-                blue += sample.blue * weight;
-                ++slot;
-                if (slot == ringRows) slot = 0;
-            }
-
+            const ResampleRgb &sample = vertical[ox];
             // Positive channel values: truncation after +0.5 matches Java Math.round.
-            jint r = (jint)(red / total + 0.5);
-            jint g = (jint)(green / total + 0.5);
-            jint b = (jint)(blue / total + 0.5);
+            jint r = (jint)(sample.red / total + 0.5);
+            jint g = (jint)(sample.green / total + 0.5);
+            jint b = (jint)(sample.blue / total + 0.5);
             if (r < 0) r = 0; else if (r > 255) r = 255;
             if (g < 0) g = 0; else if (g > 255) g = 255;
             if (b < 0) b = 0; else if (b > 255) b = 255;
             output[outRow + ox] = (jint)(0xff000000U
                 | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
         }
+        if (collectTimings) timingValues[6] +=
+            (jlong)(resampler_monotonic_ns() - verticalStarted);
     }
 
     free(horizontal);
