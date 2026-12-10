@@ -7,6 +7,7 @@
 #include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <time.h>
 
 static void throw_illegal_argument(JNIEnv *env, const char *message) {
     if (env->ExceptionCheck()) return;
@@ -18,6 +19,12 @@ static void throw_out_of_memory(JNIEnv *env, const char *message) {
     if (env->ExceptionCheck()) return;
     jclass type = env->FindClass("java/lang/OutOfMemoryError");
     if (type) env->ThrowNew(type, message);
+}
+
+static uint64_t resampler_monotonic_ns() {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -173,7 +180,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         jintArray xFirstArray, jintArray xLimitArray, jdoubleArray xWeightsArray,
         jdoubleArray xWeightSumsArray, jint xStride,
         jintArray yFirstArray, jintArray yLimitArray, jdoubleArray yWeightsArray,
-        jdoubleArray yWeightSumsArray, jint yStride) {
+        jdoubleArray yWeightSumsArray, jint yStride, jlongArray timingArray) {
 
     if (!sourceArray || !outputArray || !xFirstArray || !xLimitArray
             || !xWeightsArray || !xWeightSumsArray
@@ -188,11 +195,18 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         return;
     }
     if (outputRows == 0) return;
+    const int collectTimings = timingArray != 0;
+    if (collectTimings && env->GetArrayLength(timingArray) < 12) {
+        throw_illegal_argument(env, "Native resampler timing array is too small");
+        return;
+    }
+    const uint64_t nativeStarted = collectTimings ? resampler_monotonic_ns() : 0;
+    jlong timingValues[12] = { 0 };
 
     const int64_t requiredSource = (int64_t)sourceWidth * sourceRowCount;
     const int64_t requiredOutput = (int64_t)outputWidth * outputRows;
     const jint ringRows = yStride < sourceRowCount ? yStride : sourceRowCount;
-    const int64_t requiredScratch = (int64_t)ringRows * outputWidth;
+    const int64_t requiredScratch = ((int64_t)ringRows + 1) * outputWidth;
     const int64_t requiredXWeights = (int64_t)outputWidth * xStride;
     const int64_t requiredYWeights = (int64_t)outputHeight * yStride;
     if (ringRows <= 0
@@ -213,8 +227,13 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         return;
     }
 
+    uint64_t accessStarted = collectTimings ? resampler_monotonic_ns() : 0;
     jint *source = env->GetIntArrayElements(sourceArray, 0);
+    if (collectTimings) timingValues[0] = (jlong)(resampler_monotonic_ns() - accessStarted);
+    accessStarted = collectTimings ? resampler_monotonic_ns() : 0;
     jint *output = env->GetIntArrayElements(outputArray, 0);
+    if (collectTimings) timingValues[1] = (jlong)(resampler_monotonic_ns() - accessStarted);
+    accessStarted = collectTimings ? resampler_monotonic_ns() : 0;
     jint *xFirst = env->GetIntArrayElements(xFirstArray, 0);
     jint *xLimit = env->GetIntArrayElements(xLimitArray, 0);
     jdouble *xWeights = env->GetDoubleArrayElements(xWeightsArray, 0);
@@ -223,6 +242,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
     jint *yLimit = env->GetIntArrayElements(yLimitArray, 0);
     jdouble *yWeights = env->GetDoubleArrayElements(yWeightsArray, 0);
     jdouble *yWeightSums = env->GetDoubleArrayElements(yWeightSumsArray, 0);
+    if (collectTimings) timingValues[2] = (jlong)(resampler_monotonic_ns() - accessStarted);
 
     if (env->ExceptionCheck() || !source || !output || !xFirst || !xLimit
             || !xWeights || !xWeightSums || !yFirst || !yLimit
