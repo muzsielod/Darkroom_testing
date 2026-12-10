@@ -261,9 +261,14 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         return;
     }
 
+    uint64_t allocationStarted = collectTimings ? resampler_monotonic_ns() : 0;
     ResampleRgb *horizontal =
         (ResampleRgb*)malloc((size_t)requiredScratch * sizeof(ResampleRgb));
+    ResampleRgb *vertical = horizontal
+        ? horizontal + (size_t)ringRows * outputWidth : 0;
     jint *cachedSourceRows = (jint*)malloc((size_t)ringRows * sizeof(jint));
+    if (collectTimings) timingValues[3] =
+        (jlong)(resampler_monotonic_ns() - allocationStarted);
     if (!horizontal || !cachedSourceRows) {
         free(horizontal);
         free(cachedSourceRows);
