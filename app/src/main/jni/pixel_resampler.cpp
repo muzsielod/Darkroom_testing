@@ -8,6 +8,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <time.h>
+#include <stdio.h>
+#include <string.h>
+#include <dlfcn.h>
 
 static void throw_illegal_argument(JNIEnv *env, const char *message) {
     if (env->ExceptionCheck()) return;
@@ -171,6 +174,39 @@ struct ResampleRgb {
     double blue;
 };
 
+/* Optional ARMv7 NEON helper, loaded only when /proc/cpuinfo advertises NEON.
+   The scalar double-precision path remains the fallback for every other device. */
+typedef int (*NeonVerticalFunction)(const double *, const float *, int, int, int, int,
+    const double *, double, const double *, int32_t *);
+static NeonVerticalFunction neonVerticalFunction() {
+    static int checked = 0;
+    static NeonVerticalFunction function = 0;
+    if (checked) return function;
+    checked = 1;
+    FILE *cpu = fopen("/proc/cpuinfo", "r");
+    if (!cpu) return 0;
+    char line[512];
+    int hasNeon = 0;
+    while (fgets(line, sizeof(line), cpu)) {
+        if ((strstr(line, "Features") || strstr(line, "features"))
+                && strstr(line, "neon")) {
+            hasNeon = 1;
+            break;
+        }
+    }
+    fclose(cpu);
+    if (!hasNeon) return 0;
+    void *handle = dlopen("libdarkroom_neon.so", RTLD_NOW);
+    if (!handle) return 0;
+    function = (NeonVerticalFunction)dlsym(handle, "darkroom_vertical_neon");
+    return function;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_darkroom_PixelResampler_nativeNeonAvailable(JNIEnv *, jclass) {
+    return neonVerticalFunction() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass,
         jintArray sourceArray, jint sourceWidth, jint sourceHeight,
@@ -266,6 +302,8 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         (ResampleRgb*)malloc((size_t)requiredScratch * sizeof(ResampleRgb));
     ResampleRgb *vertical = horizontal
         ? horizontal + (size_t)ringRows * outputWidth : 0;
+    float *horizontalFloat = neonVerticalFunction()
+        ? (float*)malloc((size_t)requiredScratch * 3U * sizeof(float)) : 0;
     jint *cachedSourceRows = (jint*)malloc((size_t)ringRows * sizeof(jint));
     if (collectTimings) timingValues[3] =
         (jlong)(resampler_monotonic_ns() - allocationStarted);
@@ -350,6 +388,12 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 horizontalRow[ox].red = red;
                 horizontalRow[ox].green = green;
                 horizontalRow[ox].blue = blue;
+                if (horizontalFloat) {
+                    const size_t floatIndex = ((size_t)slot * outputWidth + ox) * 3U;
+                    horizontalFloat[floatIndex] = (float)red;
+                    horizontalFloat[floatIndex + 1U] = (float)green;
+                    horizontalFloat[floatIndex + 2U] = (float)blue;
+                }
             }
             if (!invalidPlan) cachedSourceRows[slot] = sy;
             ++cacheSlot;
@@ -376,46 +420,54 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             (jlong)(resampler_monotonic_ns() - validationStarted);
         if (invalidPlan) break;
 
-        /* Accumulate vertical support row-by-row, keeping each horizontal row contiguous.
-           Each channel still receives samples in the same increasing-sy order as before. */
+        /* NEON computes a float32 vector estimate for four adjacent pixels. Any
+           channel near a half-integer rounding boundary is recomputed in the original
+           double-precision order by the helper. Devices without NEON use the exact scalar path. */
         uint64_t verticalStarted = collectTimings ? resampler_monotonic_ns() : 0;
-        for (jint ox = 0; ox < outputWidth; ++ox) {
-            vertical[ox].red = 0.0;
-            vertical[ox].green = 0.0;
-            vertical[ox].blue = 0.0;
-        }
-
-        jint slot = firstSlot;
-        for (jint sy = sy0; sy < sy1; ++sy) {
-            const double weight = yWeights[yWeightBase + sy - sy0];
-            const ResampleRgb *horizontalRow =
-                horizontal + (size_t)slot * outputWidth;
+        NeonVerticalFunction neon = horizontalFloat ? neonVerticalFunction() : 0;
+        if (neon) {
+            const int result = neon((const double*)horizontal, horizontalFloat,
+                outputWidth, ringRows, firstSlot, sy1 - sy0,
+                yWeights + yWeightBase, verticalTotal, xWeightSums, output + outRow);
+            if (result < 0) invalidPlan = 1;
+        } else {
             for (jint ox = 0; ox < outputWidth; ++ox) {
-                vertical[ox].red += horizontalRow[ox].red * weight;
-                vertical[ox].green += horizontalRow[ox].green * weight;
-                vertical[ox].blue += horizontalRow[ox].blue * weight;
+                vertical[ox].red = 0.0;
+                vertical[ox].green = 0.0;
+                vertical[ox].blue = 0.0;
             }
-            ++slot;
-            if (slot == ringRows) slot = 0;
-        }
 
-        for (jint ox = 0; ox < outputWidth; ++ox) {
-            const double horizontalTotal = xWeightSums[ox];
-            const double total = horizontalTotal * verticalTotal;
-            if (!(horizontalTotal > 0.0) || !(total > 0.0)) {
-                invalidPlan = 1;
-                break;
+            jint slot = firstSlot;
+            for (jint sy = sy0; sy < sy1; ++sy) {
+                const double weight = yWeights[yWeightBase + sy - sy0];
+                const ResampleRgb *horizontalRow =
+                    horizontal + (size_t)slot * outputWidth;
+                for (jint ox = 0; ox < outputWidth; ++ox) {
+                    vertical[ox].red += horizontalRow[ox].red * weight;
+                    vertical[ox].green += horizontalRow[ox].green * weight;
+                    vertical[ox].blue += horizontalRow[ox].blue * weight;
+                }
+                ++slot;
+                if (slot == ringRows) slot = 0;
             }
-            const ResampleRgb &sample = vertical[ox];
-            // Positive channel values: truncation after +0.5 matches Java Math.round.
-            jint r = (jint)(sample.red / total + 0.5);
-            jint g = (jint)(sample.green / total + 0.5);
-            jint b = (jint)(sample.blue / total + 0.5);
-            if (r < 0) r = 0; else if (r > 255) r = 255;
-            if (g < 0) g = 0; else if (g > 255) g = 255;
-            if (b < 0) b = 0; else if (b > 255) b = 255;
-            output[outRow + ox] = (jint)(0xff000000U
-                | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
+
+            for (jint ox = 0; ox < outputWidth; ++ox) {
+                const double horizontalTotal = xWeightSums[ox];
+                const double total = horizontalTotal * verticalTotal;
+                if (!(horizontalTotal > 0.0) || !(total > 0.0)) {
+                    invalidPlan = 1;
+                    break;
+                }
+                const ResampleRgb &sample = vertical[ox];
+                jint r = (jint)(sample.red / total + 0.5);
+                jint g = (jint)(sample.green / total + 0.5);
+                jint b = (jint)(sample.blue / total + 0.5);
+                if (r < 0) r = 0; else if (r > 255) r = 255;
+                if (g < 0) g = 0; else if (g > 255) g = 255;
+                if (b < 0) b = 0; else if (b > 255) b = 255;
+                output[outRow + ox] = (jint)(0xff000000U
+                    | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b);
+            }
         }
         if (collectTimings) timingValues[6] +=
             (jlong)(resampler_monotonic_ns() - verticalStarted);
@@ -423,6 +475,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
 
     uint64_t freeStarted = collectTimings ? resampler_monotonic_ns() : 0;
     free(horizontal);
+    free(horizontalFloat);
     free(cachedSourceRows);
     if (collectTimings) timingValues[10] =
         (jlong)(resampler_monotonic_ns() - freeStarted);
