@@ -50,6 +50,8 @@ public class Pipeline {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
         long nativeValidationMs;
+        String resamplerBackend = "not_initialized";
+        final long[] nativeResampleNs = new long[PixelResampler.NATIVE_TIMING_COUNT];
         int stripRows;
 
         String summary() {
@@ -59,6 +61,18 @@ public class Pipeline {
                 + " native_validation_ms=" + nativeValidationMs
                 + " resample_plan_ms=" + resamplePlanMs
                 + " resample_ms=" + resampleMs
+                + " jni_source_get_us=" + (nativeResampleNs[0] / 1000L)
+                + " jni_output_get_us=" + (nativeResampleNs[1] / 1000L)
+                + " jni_plan_get_us=" + (nativeResampleNs[2] / 1000L)
+                + " native_scratch_alloc_us=" + (nativeResampleNs[3] / 1000L)
+                + " native_horizontal_us=" + (nativeResampleNs[4] / 1000L)
+                + " native_cache_validate_us=" + (nativeResampleNs[5] / 1000L)
+                + " native_vertical_us=" + (nativeResampleNs[6] / 1000L)
+                + " jni_source_release_us=" + (nativeResampleNs[7] / 1000L)
+                + " jni_output_release_us=" + (nativeResampleNs[8] / 1000L)
+                + " jni_plan_release_us=" + (nativeResampleNs[9] / 1000L)
+                + " native_scratch_free_us=" + (nativeResampleNs[10] / 1000L)
+                + " native_total_us=" + (nativeResampleNs[11] / 1000L)
                 + " halation_ms=" + halationMs
                 + " setup_ms=" + setupMs
                 + " film_ms=" + filmMs
@@ -66,7 +80,7 @@ public class Pipeline {
                 + " output_copy_ms=" + copyMs
                 + " processing_pause_ms=" + pauseMs
                 + " strip_rows=" + stripRows
-                + " resampler_backend=" + PixelResampler.backendName();
+                + " resampler_backend=" + resamplerBackend;
         }
     }
     public static final String PREFIX = "DRK";
@@ -181,6 +195,7 @@ public class Pipeline {
                 // one-time worker cost out of the geometry-plan timing and report it separately.
                 PixelResampler.initialize();
                 timings.nativeValidationMs = PixelResampler.validationTimeMs();
+                timings.resamplerBackend = PixelResampler.backendName();
                 long planStarted = SystemClock.elapsedRealtime();
                 output = new ResampledPixelSource(decoded,
                     PixelResampler.halfDimension(sourceWidth),
@@ -211,6 +226,7 @@ public class Pipeline {
         private final int width, height;
         private final PixelResampler.Plan plan;
         private final ProfileTimings timings;
+        private final long[] nativeTimings;
         private int[] sourceRows = new int[0];
 
         ResampledPixelSource(PixelSource source, int width, int height) {
@@ -227,6 +243,8 @@ public class Pipeline {
             this.height = height;
             this.plan = new PixelResampler.Plan(source.width(), source.height(), width, height);
             this.timings = timings;
+            this.nativeTimings = timings == null
+                ? null : new long[PixelResampler.NATIVE_TIMING_COUNT];
         }
         public int width() { return width; }
         public int height() { return height; }
@@ -246,8 +264,13 @@ public class Pipeline {
             source.readRows(sourceTop, neededRows, sourceRows);
             long resampleStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
-                neededRows, pixels, width, top, rows, height, plan);
-            if (timings != null) timings.resampleMs += SystemClock.elapsedRealtime() - resampleStarted;
+                neededRows, pixels, width, top, rows, height, plan, nativeTimings);
+            if (timings != null) {
+                timings.resampleMs += SystemClock.elapsedRealtime() - resampleStarted;
+                for (int i = 0; i < nativeTimings.length; i++) {
+                    timings.nativeResampleNs[i] += nativeTimings[i];
+                }
+            }
         }
     }
 
