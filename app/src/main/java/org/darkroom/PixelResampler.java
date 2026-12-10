@@ -18,6 +18,7 @@ final class PixelResampler {
     private static volatile boolean separableAvailable;
     private static volatile String backend = "java_library_unavailable";
     private static volatile long validationMs;
+    static final int NATIVE_TIMING_COUNT = 12;
 
     static {
         long validationStarted = System.nanoTime();
@@ -122,6 +123,7 @@ final class PixelResampler {
 
     private PixelResampler() { }
 
+
     private static native void nativeResampleRows(
             int[] source, int sourceWidth, int sourceHeight, int sourceTop, int sourceRowCount,
             int[] output, int outputWidth, int outputTop, int outputRows, int outputHeight,
@@ -132,7 +134,8 @@ final class PixelResampler {
             int[] source, int sourceWidth, int sourceHeight, int sourceTop, int sourceRowCount,
             int[] output, int outputWidth, int outputTop, int outputRows, int outputHeight,
             int[] xFirst, int[] xLimit, double[] xWeights, double[] xWeightSums, int xStride,
-            int[] yFirst, int[] yLimit, double[] yWeights, double[] yWeightSums, int yStride);
+            int[] yFirst, int[] yLimit, double[] yWeights, double[] yWeightSums, int yStride,
+            long[] timingValues);
 
     static int halfDimension(int sourceDimension) {
         if (sourceDimension <= 0) throw new IllegalArgumentException("Invalid source dimension");
@@ -155,8 +158,20 @@ final class PixelResampler {
     static void resampleRows(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
             int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
             int outputHeight, Plan plan) {
+        resampleRows(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount, output,
+            outputWidth, outputTop, outputRows, outputHeight, plan, null);
+    }
+
+    /** Optional native stage timings are supplied by the diagnostic processing path. */
+    static void resampleRows(int[] source, int sourceWidth, int sourceHeight, int sourceTop,
+            int sourceRowCount, int[] output, int outputWidth, int outputTop, int outputRows,
+            int outputHeight, Plan plan, long[] timingValues) {
         validateArguments(source, sourceWidth, sourceHeight, sourceTop, sourceRowCount,
             output, outputWidth, outputTop, outputRows, outputHeight, plan);
+        if (timingValues != null && timingValues.length < NATIVE_TIMING_COUNT) {
+            throw new IllegalArgumentException("Native timing buffer is too small");
+        }
+        if (timingValues != null) Arrays.fill(timingValues, 0L);
         if (outputRows == 0) return;
 
         if (nativeAvailable) {
@@ -167,7 +182,7 @@ final class PixelResampler {
                         plan.horizontal.first, plan.horizontal.limit, plan.horizontal.weights,
                         plan.horizontal.weightSums, plan.horizontal.stride,
                         plan.vertical.first, plan.vertical.limit, plan.vertical.weights,
-                        plan.vertical.weightSums, plan.vertical.stride);
+                        plan.vertical.weightSums, plan.vertical.stride, timingValues);
                     return;
                 } catch (UnsatisfiedLinkError unavailable) {
                     separableAvailable = false;
@@ -308,7 +323,7 @@ final class PixelResampler {
                     outputHeight, plan.horizontal.first, plan.horizontal.limit,
                     plan.horizontal.weights, plan.horizontal.weightSums, plan.horizontal.stride,
                     plan.vertical.first, plan.vertical.limit, plan.vertical.weights,
-                    plan.vertical.weightSums, plan.vertical.stride);
+                    plan.vertical.weightSums, plan.vertical.stride, null);
                 System.arraycopy(outputStrip, 0, actual, top * outputWidth, outputStrip.length);
                 top += rows;
             }
