@@ -138,6 +138,7 @@ final class PixelResampler {
     private PixelResampler() { }
 
     private static native int nativeNeonStatus();
+    private static native String nativeCpuFeatureLine();
     private static native int nativeResamplerBuildFlags();
 
     private static native void nativeResampleRows(
@@ -236,9 +237,17 @@ final class PixelResampler {
 
     /** Runtime feature probe and compile-time ABI flags for device-side diagnostics. */
     static String nativeDiagnostics() {
+        String cpuFeatures;
+        try {
+            cpuFeatures = nativeCpuFeatureLine();
+        } catch (UnsatisfiedLinkError unavailable) {
+            cpuFeatures = "unavailable";
+        }
+        if (cpuFeatures == null || cpuFeatures.length() == 0) cpuFeatures = "empty";
         return "neon_probe=" + neonStatus
             + " native_build_flags=" + nativeBuildFlags
-            + " process_arch=" + System.getProperty("os.arch", "unknown");
+            + " process_arch=" + System.getProperty("os.arch", "unknown")
+            + " cpu_features=" + cpuFeatures.replace(' ', '_').replace(',', '_');
     }
 
     /**
