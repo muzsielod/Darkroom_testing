@@ -50,6 +50,8 @@ public class Pipeline {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
         long nativeValidationMs;
+        String resamplerBackend = "not_initialized";
+        String resamplerDiagnostics = "neon_probe=not_initialized";
         final long[] nativeResampleNs = new long[PixelResampler.NATIVE_TIMING_COUNT];
         int stripRows;
 
@@ -79,7 +81,8 @@ public class Pipeline {
                 + " output_copy_ms=" + copyMs
                 + " processing_pause_ms=" + pauseMs
                 + " strip_rows=" + stripRows
-                + " resampler_backend=" + PixelResampler.backendName();
+                + " resampler_backend=" + resamplerBackend
+                + " " + resamplerDiagnostics;
         }
     }
     public static final String PREFIX = "DRK";
@@ -194,6 +197,8 @@ public class Pipeline {
                 // one-time worker cost out of the geometry-plan timing and report it separately.
                 PixelResampler.initialize();
                 timings.nativeValidationMs = PixelResampler.validationTimeMs();
+                timings.resamplerBackend = PixelResampler.backendName();
+                timings.resamplerDiagnostics = PixelResampler.nativeDiagnostics();
                 long planStarted = SystemClock.elapsedRealtime();
                 output = new ResampledPixelSource(decoded,
                     PixelResampler.halfDimension(sourceWidth),
