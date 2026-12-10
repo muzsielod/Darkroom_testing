@@ -36,8 +36,17 @@ final class PixelResampler {
                     } catch (RuntimeException invalidKernel) {
                         separableAvailable = false;
                     }
+                    boolean neonAvailable = false;
+                    if (separableAvailable) {
+                        try {
+                            neonAvailable = nativeNeonAvailable();
+                        } catch (UnsatisfiedLinkError unavailable) {
+                            neonAvailable = false;
+                        }
+                    }
                     backend = separableAvailable
-                        ? "native_cpp_separable" : "native_cpp_direct_fallback";
+                        ? (neonAvailable ? "native_cpp_separable_neon" : "native_cpp_separable")
+                        : "native_cpp_direct_fallback";
                 } else {
                     nativeAvailable = false;
                     separableAvailable = false;
@@ -122,6 +131,8 @@ final class PixelResampler {
     }
 
     private PixelResampler() { }
+
+    private static native boolean nativeNeonAvailable();
 
     private static native void nativeResampleRows(
             int[] source, int sourceWidth, int sourceHeight, int sourceTop, int sourceRowCount,
