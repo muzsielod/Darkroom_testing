@@ -18,6 +18,8 @@ final class PixelResampler {
     private static volatile boolean separableAvailable;
     private static volatile String backend = "java_library_unavailable";
     private static volatile long validationMs;
+    private static volatile int neonStatus;
+    private static volatile int nativeBuildFlags;
     static final int NATIVE_TIMING_COUNT = 12;
 
     static {
@@ -27,6 +29,7 @@ final class PixelResampler {
                 // FilmLook uses this same library. Loading it here makes the resampler available
                 // before FilmLook is constructed, without introducing another native library.
                 System.loadLibrary("darkroom_film");
+                nativeBuildFlags = nativeResamplerBuildFlags();
                 if (validateNativeKernel()) {
                     nativeAvailable = true;
                     try {
@@ -39,8 +42,10 @@ final class PixelResampler {
                     boolean neonAvailable = false;
                     if (separableAvailable) {
                         try {
-                            neonAvailable = nativeNeonAvailable();
+                            neonStatus = nativeNeonStatus();
+                            neonAvailable = (neonStatus & 8) != 0;
                         } catch (UnsatisfiedLinkError unavailable) {
+                            neonStatus = -1;
                             neonAvailable = false;
                         }
                     }
@@ -132,7 +137,8 @@ final class PixelResampler {
 
     private PixelResampler() { }
 
-    private static native boolean nativeNeonAvailable();
+    private static native int nativeNeonStatus();
+    private static native int nativeResamplerBuildFlags();
 
     private static native void nativeResampleRows(
             int[] source, int sourceWidth, int sourceHeight, int sourceTop, int sourceRowCount,
@@ -226,6 +232,13 @@ final class PixelResampler {
 
     static String backendName() {
         return backend;
+    }
+
+    /** Runtime feature probe and compile-time ABI flags for device-side diagnostics. */
+    static String nativeDiagnostics() {
+        return "neon_probe=" + neonStatus
+            + " native_build_flags=" + nativeBuildFlags
+            + " process_arch=" + System.getProperty("os.arch", "unknown");
     }
 
     /**
