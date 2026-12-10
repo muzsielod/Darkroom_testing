@@ -5,6 +5,7 @@
  */
 #include <arm_neon.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <math.h>
 
 struct ResampleRgbNeonFallback {
