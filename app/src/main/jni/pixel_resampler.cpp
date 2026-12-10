@@ -313,6 +313,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         jint cacheSlot = firstSlot;
 
         /* Fill cache rows that are not already available from the preceding output row. */
+        uint64_t horizontalStarted = collectTimings ? resampler_monotonic_ns() : 0;
         for (jint sy = sy0; sy < sy1 && !invalidPlan; ++sy) {
             const jint slot = cacheSlot;
             if (cachedSourceRows[slot] == sy) {
@@ -354,11 +355,14 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             ++cacheSlot;
             if (cacheSlot == ringRows) cacheSlot = 0;
         }
+        if (collectTimings) timingValues[4] +=
+            (jlong)(resampler_monotonic_ns() - horizontalStarted);
         if (invalidPlan) break;
 
         /* Validate the completed cache once per output row, not once per pixel.
            The cache is immutable until the next output row starts, so repeating this
            check inside the pixel loop adds no safety and costs O(width * supportRows). */
+        uint64_t validationStarted = collectTimings ? resampler_monotonic_ns() : 0;
         jint validationSlot = firstSlot;
         for (jint sy = sy0; sy < sy1; ++sy) {
             if (cachedSourceRows[validationSlot] != sy) {
@@ -368,6 +372,8 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             ++validationSlot;
             if (validationSlot == ringRows) validationSlot = 0;
         }
+        if (collectTimings) timingValues[5] +=
+            (jlong)(resampler_monotonic_ns() - validationStarted);
         if (invalidPlan) break;
 
         /* Same vertical multiplication and accumulation order as the full-buffer version. */
