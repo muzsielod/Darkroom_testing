@@ -18,6 +18,30 @@ package org.darkroom;
  * visible because the JPEG output stores chroma at half resolution anyway.
  */
 public class FilmLook {
+
+    // Optional native acceleration. The Java implementation remains the compatibility fallback.
+    private static volatile boolean nativeAvailable;
+    static {
+        try {
+            System.loadLibrary("darkroom_film");
+            nativeAvailable = true;
+        } catch (UnsatisfiedLinkError unavailable) {
+            nativeAvailable = false;
+        }
+    }
+
+    private static native void nativeProcess(
+            int[] input, int width, int inRows, int topRows, int rows, int[] output, int y0,
+            int[] lutR, int[] lutG, int[] lutB, int[] saturation, int[] grainTone,
+            int[] hueShift, int[] hueSat, int[] srgbToLinear, int[] linearToSrgb,
+            byte[] screenLinearTable, byte[] densityGrainTable,
+            short[] cbFiltered, short[] crFiltered, int[] chromaX0, int[] chromaX1, int[] chromaXWeight,
+            int[] luminance, int[] glowPixels, int[] glowX0, int[] glowX1, int[] glowXWeight,
+            int[] mediumCellX, int[] mediumWeightX, int[] mediumWeights,
+            int[] coarseCellX, int[] coarseWeightX, int[] coarseWeights,
+            int[] infraredScale, int[] infraredMatrix, int[] parameters);
+
+
     private final int[] lutR = new int[256], lutG = new int[256], lutB = new int[256];
     private final boolean bw;
     private final int sat, grainAmt, seed, imgW, imgH, glowAmt, rh;
@@ -27,6 +51,12 @@ public class FilmLook {
     private static final int[] GRAIN_GAIN = makeGrainGainTable();
     private static final int[] SRGB_TO_LINEAR = makeSrgbToLinearTable();
     private static final int[] LINEAR_TO_SRGB = makeLinearToSrgbTable();
+    // Exact per-channel density-grain result for each grain gain index and input code.
+    // The native kernel uses this to avoid three integer divisions per pixel.
+    private static final byte[] DENSITY_GRAIN_TABLE = makeDensityGrainTable();
+    // Exact 256x256 lookup for the existing linear-light screen blend. This avoids
+    // repeated 64-bit divisions in the innermost native pixel loop.
+    private static final byte[] SCREEN_LINEAR_TABLE = makeScreenLinearTable();
     private final int[] satTab = new int[256];
     private final int[] hueShiftTable = new int[1536];
     private final int[] hueSatTable = new int[1536];
@@ -278,6 +308,8 @@ public class FilmLook {
             }
         }
     }
+
+    static String processingBackend() { return nativeAvailable ? "C++" : "Java"; }
 
     public boolean wantsGlow() { return glowAmt > 0; }
 
@@ -561,6 +593,39 @@ public class FilmLook {
         return table;
     }
 
+    private static byte[] makeScreenLinearTable() {
+        byte[] table = new byte[256 * 256];
+        for (int source = 0; source < 256; source++) {
+            int sourceLinear = SRGB_TO_LINEAR[source];
+            for (int light = 0; light < 256; light++) {
+                int lightLinear = SRGB_TO_LINEAR[light];
+                int result = sourceLinear + (int) (((long) (65535 - sourceLinear)
+                    * lightLinear + 32767L) / 65535L);
+                int index = (result * 4096 + 32767) / 65535;
+                table[(source << 8) | light] = (byte) LINEAR_TO_SRGB[index];
+            }
+        }
+        return table;
+    }
+
+    private static byte[] makeDensityGrainTable() {
+        byte[] table = new byte[GRAIN_GAIN.length * 256];
+        for (int gainIndex = 0; gainIndex < GRAIN_GAIN.length; gainIndex++) {
+            int gain = GRAIN_GAIN[gainIndex];
+            for (int value = 0; value < 256; value++) {
+                int result = value;
+                if (gain != 256) {
+                    int linear = (SRGB_TO_LINEAR[value] * gain + 128) >> 8;
+                    if (linear > 65535) linear = 65535;
+                    int index = (linear * 4096 + 32767) / 65535;
+                    result = LINEAR_TO_SRGB[index];
+                }
+                table[(gainIndex << 8) | value] = (byte) result;
+            }
+        }
+        return table;
+    }
+
     private static int applyDensityGrain(int value, int gain) {
         if (gain == 256) return value;
         int linear = (SRGB_TO_LINEAR[value] * gain + 128) >> 8;
@@ -582,6 +647,38 @@ public class FilmLook {
     public void process(int[] in, int w, int inRows, int topRows, int rows, int[] out, int y0) {
         if (rh > 0) chromaDenoise(in, w, inRows);
         int[] lumIn = prepareLuminance(in, w, inRows);
+        if (nativeAvailable) {
+            int[] parameters = new int[] {
+                rh, grainAmt, seed, imgW, imgH, grainColour, glowAmt, glowR, glowG, glowB,
+                highlightTone, shadowTone, sharpAmt, bw ? 1 : 0, mixing ? 1 : 0,
+                spectral ? 1 : 0, hueResponse ? 1 : 0,
+                mrr, mrg, mrb, mgr, mgg, mgb, mbr, mbg, mbb,
+                bwWeightR, bwWeightG, bwWeightB, irG, irR, irB,
+                grainAmt > 0 ? grainMedium.cell : 0,
+                grainAmt > 0 ? grainMedium.seed : 0,
+                grainAmt > 0 ? grainCoarse.cell : 0,
+                grainAmt > 0 ? grainCoarse.seed : 0,
+                gw, gh
+            };
+            try {
+                nativeProcess(in, w, inRows, topRows, rows, out, y0,
+                    lutR, lutG, lutB, satTab, grainTone,
+                    hueShiftTable, hueSatTable, SRGB_TO_LINEAR, LINEAR_TO_SRGB,
+                    SCREEN_LINEAR_TABLE, DENSITY_GRAIN_TABLE,
+                    cbF, crF, xa, xb, xw, lumIn,
+                    glow, gx1, gx2, gwx,
+                    grainAmt > 0 ? grainMedium.cellX : null,
+                    grainAmt > 0 ? grainMedium.weightX : null,
+                    grainAmt > 0 ? grainMedium.weights : null,
+                    grainAmt > 0 ? grainCoarse.cellX : null,
+                    grainAmt > 0 ? grainCoarse.weightX : null,
+                    grainAmt > 0 ? grainCoarse.weights : null,
+                    irScale, irM, parameters);
+                return;
+            } catch (UnsatisfiedLinkError unavailable) {
+                nativeAvailable = false;
+            }
+        }
         for (int j = 0; j < rows; j++) {
             int ri = j + topRows, gy = y0 + j;
             if (grainAmt > 0) {

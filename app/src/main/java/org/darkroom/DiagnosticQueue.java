@@ -201,6 +201,11 @@ final class DiagnosticQueue extends Thread {
                 catch (IOException e) { throw new LogFailure(e); }
             }
 
+            public void onProfile(String summary) {
+                try { record.write("PROFILE " + run + " " + summary); }
+                catch (IOException e) { throw new LogFailure(e); }
+            }
+
             public void onStage(String next, int pct) {
                 progress(current, next, pct);
                 int m = pct / 10;

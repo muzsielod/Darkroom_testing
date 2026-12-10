@@ -4,6 +4,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Random;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -117,6 +118,163 @@ public class PixelResamplerTest {
             System.arraycopy(row, 0, actual, top * outputWidth, outputWidth);
         }
         assertArrayEquals(expected, actual);
+    }
+
+    @Test public void precomputedPlanIsBitExactWithOriginalAreaWeightCalculation() {
+        Random random = new Random(0x51a7);
+        for (int trial = 0; trial < 400; trial++) {
+            int sourceWidth = 1 + random.nextInt(19);
+            int sourceHeight = 1 + random.nextInt(17);
+            int outputWidth = 1 + random.nextInt(sourceWidth + 3);
+            int outputHeight = 1 + random.nextInt(sourceHeight + 3);
+            int[] source = new int[sourceWidth * sourceHeight];
+            for (int i = 0; i < source.length; i++) source[i] = random.nextInt() | 0xff000000;
+
+            int[] expected = legacyAreaResample(source, sourceWidth, sourceHeight,
+                outputWidth, outputHeight);
+            int[] actual = new int[expected.length];
+            PixelResampler.Plan plan = new PixelResampler.Plan(
+                sourceWidth, sourceHeight, outputWidth, outputHeight);
+            // Deliberately reuse one plan over irregular row strips.
+            for (int top = 0; top < outputHeight;) {
+                int rows = Math.min(outputHeight - top, 1 + random.nextInt(3));
+                int sourceTop = (int) Math.floor(top * (sourceHeight / (double) outputHeight));
+                int sourceBottom = Math.min(sourceHeight,
+                    (int) Math.ceil((top + rows) * (sourceHeight / (double) outputHeight)));
+                int[] strip = new int[sourceWidth * (sourceBottom - sourceTop)];
+                System.arraycopy(source, sourceTop * sourceWidth, strip, 0, strip.length);
+                int[] outputStrip = new int[outputWidth * rows];
+                PixelResampler.resampleRows(strip, sourceWidth, sourceHeight, sourceTop,
+                    sourceBottom - sourceTop, outputStrip, outputWidth, top, rows, outputHeight, plan);
+                System.arraycopy(outputStrip, 0, actual, top * outputWidth, outputStrip.length);
+                top += rows;
+            }
+            assertArrayEquals("trial " + trial + " dimensions " + sourceWidth + "x" + sourceHeight
+                + " -> " + outputWidth + "x" + outputHeight, expected, actual);
+        }
+    }
+
+    /** Reference implementation retained in the test to detect even one-code rounding changes. */
+    private static int[] legacyAreaResample(int[] source, int sourceWidth, int sourceHeight,
+            int outputWidth, int outputHeight) {
+        double xScale = sourceWidth / (double) outputWidth;
+        double yScale = sourceHeight / (double) outputHeight;
+        int[] output = new int[outputWidth * outputHeight];
+        for (int oy = 0; oy < outputHeight; oy++) {
+            double y0 = oy * yScale;
+            double y1 = (oy + 1) * yScale;
+            int sy0 = (int) Math.floor(y0);
+            int sy1 = Math.min(sourceHeight, (int) Math.ceil(y1));
+            int outRow = oy * outputWidth;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double x0 = ox * xScale;
+                double x1 = (ox + 1) * xScale;
+                int sx0 = (int) Math.floor(x0);
+                int sx1 = Math.min(sourceWidth, (int) Math.ceil(x1));
+                double red = 0.0, green = 0.0, blue = 0.0, total = 0.0;
+                for (int sy = sy0; sy < sy1; sy++) {
+                    double wy = Math.min(y1, sy + 1.0) - Math.max(y0, sy);
+                    int sourceRow = sy * sourceWidth;
+                    for (int sx = sx0; sx < sx1; sx++) {
+                        double wx = Math.min(x1, sx + 1.0) - Math.max(x0, sx);
+                        double weight = wx * wy;
+                        int pixel = source[sourceRow + sx];
+                        red += ((pixel >>> 16) & 255) * weight;
+                        green += ((pixel >>> 8) & 255) * weight;
+                        blue += (pixel & 255) * weight;
+                        total += weight;
+                    }
+                }
+                int r = Math.max(0, Math.min(255, (int) Math.round(red / total)));
+                int g = Math.max(0, Math.min(255, (int) Math.round(green / total)));
+                int b = Math.max(0, Math.min(255, (int) Math.round(blue / total)));
+                output[outRow + ox] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+        return output;
+    }
+
+    @Test public void separableAreaPassesMatchDirectAreaWithinOneCodeValue() {
+        Random random = new Random(0x2d19a6b3);
+        for (int trial = 0; trial < 400; trial++) {
+            int sourceWidth = 1 + random.nextInt(35);
+            int sourceHeight = 1 + random.nextInt(29);
+            int outputWidth = PixelResampler.halfDimension(sourceWidth);
+            int outputHeight = PixelResampler.halfDimension(sourceHeight);
+            int[] source = new int[sourceWidth * sourceHeight];
+            for (int i = 0; i < source.length; i++) {
+                source[i] = random.nextInt() | 0xff000000;
+            }
+
+            PixelResampler.Plan plan = new PixelResampler.Plan(
+                sourceWidth, sourceHeight, outputWidth, outputHeight);
+            int[] direct = new int[outputWidth * outputHeight];
+            PixelResampler.resampleRows(source, sourceWidth, sourceHeight, 0, sourceHeight,
+                direct, outputWidth, 0, outputHeight, outputHeight, plan);
+            int[] separable = separableAreaReference(source, sourceWidth, sourceHeight,
+                outputWidth, outputHeight, plan);
+
+            for (int i = 0; i < direct.length; i++) {
+                int a = direct[i], b = separable[i];
+                assertTrue("red differs by more than one code at trial " + trial,
+                    Math.abs(((a >>> 16) & 255) - ((b >>> 16) & 255)) <= 1);
+                assertTrue("green differs by more than one code at trial " + trial,
+                    Math.abs(((a >>> 8) & 255) - ((b >>> 8) & 255)) <= 1);
+                assertTrue("blue differs by more than one code at trial " + trial,
+                    Math.abs((a & 255) - (b & 255)) <= 1);
+            }
+        }
+    }
+
+    /** Test-only separable reference; retains double intermediates rather than quantising. */
+    private static int[] separableAreaReference(int[] source, int sourceWidth, int sourceHeight,
+            int outputWidth, int outputHeight, PixelResampler.Plan plan) {
+        int intermediateCount = sourceHeight * outputWidth * 3;
+        double[] horizontal = new double[intermediateCount];
+        PixelResampler.AxisMap x = plan.horizontal;
+        PixelResampler.AxisMap y = plan.vertical;
+
+        for (int sy = 0; sy < sourceHeight; sy++) {
+            int sourceRow = sy * sourceWidth;
+            int horizontalRow = sy * outputWidth * 3;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double red = 0.0, green = 0.0, blue = 0.0;
+                int base = ox * x.stride;
+                for (int sx = x.first[ox]; sx < x.limit[ox]; sx++) {
+                    double weight = x.weights[base + sx - x.first[ox]];
+                    int pixel = source[sourceRow + sx];
+                    red += ((pixel >>> 16) & 255) * weight;
+                    green += ((pixel >>> 8) & 255) * weight;
+                    blue += (pixel & 255) * weight;
+                }
+                int index = horizontalRow + ox * 3;
+                horizontal[index] = red;
+                horizontal[index + 1] = green;
+                horizontal[index + 2] = blue;
+            }
+        }
+
+        int[] output = new int[outputWidth * outputHeight];
+        for (int oy = 0; oy < outputHeight; oy++) {
+            int weightBase = oy * y.stride;
+            int outputRow = oy * outputWidth;
+            for (int ox = 0; ox < outputWidth; ox++) {
+                double red = 0.0, green = 0.0, blue = 0.0;
+                for (int sy = y.first[oy]; sy < y.limit[oy]; sy++) {
+                    double weight = y.weights[weightBase + sy - y.first[oy]];
+                    int index = (sy * outputWidth + ox) * 3;
+                    red += horizontal[index] * weight;
+                    green += horizontal[index + 1] * weight;
+                    blue += horizontal[index + 2] * weight;
+                }
+                double total = x.weightSums[ox] * y.weightSums[oy];
+                int r = Math.max(0, Math.min(255, (int) Math.round(red / total)));
+                int g = Math.max(0, Math.min(255, (int) Math.round(green / total)));
+                int b = Math.max(0, Math.min(255, (int) Math.round(blue / total)));
+                output[outputRow + ox] = 0xff000000 | (r << 16) | (g << 8) | b;
+            }
+        }
+        return output;
     }
 
     @Test public void onePixelDimensionsNeverCollapseToZero() {

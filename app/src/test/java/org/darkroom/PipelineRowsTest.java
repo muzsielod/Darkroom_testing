@@ -40,6 +40,36 @@ public class PipelineRowsTest {
         assertEquals(Integer.valueOf(95), progress.percentages.get(progress.percentages.size() - 1));
     }
 
+    @Test public void largerStripProcessingMatchesWholeImageEncoding() throws Exception {
+        int width = 17, height = 600;
+        int[] pixels = new int[width * height];
+        Random random = new Random(231);
+        for (int i = 0; i < pixels.length; i++) pixels[i] = random.nextInt() | 0xff000000;
+
+        FilmStock stock = new FilmStock("test", "Test", "");
+        stock.grainColor = 0.6;
+        DevelopSettings settings = new DevelopSettings();
+
+        int[] rendered = new int[pixels.length];
+        new FilmLook(stock, settings, 231, width, height)
+            .process(pixels, width, height, 0, height, rendered, 0);
+
+        ByteArrayOutputStream expected = new ByteArrayOutputStream();
+        JpegWriter wholeWriter = new JpegWriter(expected, width, height, 92);
+        wholeWriter.writeRows(rendered, 0, width, height);
+        wholeWriter.finish();
+
+        ByteArrayOutputStream actual = new ByteArrayOutputStream();
+        JpegWriter stripWriter = new JpegWriter(actual, width, height, 92);
+        writeRows(source(width, height, pixels),
+            new FilmLook(stock, settings, 231, width, height),
+            stripWriter, new RecordingProgress(), 0);
+        stripWriter.finish();
+
+        assertArrayEquals("64-row strip processing must preserve exact JPEG output",
+            expected.toByteArray(), actual.toByteArray());
+    }
+
     @Test public void cancellationStopsBeforeReadingRows() throws Exception {
         int[] pixels = new int[16];
         RecordingProgress progress = new RecordingProgress();
