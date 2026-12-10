@@ -178,13 +178,16 @@ struct ResampleRgb {
    The scalar double-precision path remains the fallback for every other device. */
 typedef int (*NeonVerticalFunction)(const double *, const float *, int, int, int, int,
     const double *, double, const double *, int32_t *);
+static volatile int gNeonStatus = 0;
 static NeonVerticalFunction neonVerticalFunction() {
     static int checked = 0;
     static NeonVerticalFunction function = 0;
     if (checked) return function;
     checked = 1;
+    gNeonStatus = 0;
     FILE *cpu = fopen("/proc/cpuinfo", "r");
     if (!cpu) return 0;
+    gNeonStatus |= 1; /* cpuinfo readable */
     char line[512];
     int hasNeon = 0;
     while (fgets(line, sizeof(line), cpu)) {
@@ -196,15 +199,41 @@ static NeonVerticalFunction neonVerticalFunction() {
     }
     fclose(cpu);
     if (!hasNeon) return 0;
+    gNeonStatus |= 2; /* CPU advertises NEON */
     void *handle = dlopen("libdarkroom_neon.so", RTLD_NOW);
     if (!handle) return 0;
+    gNeonStatus |= 4; /* NEON shared library loaded */
     function = (NeonVerticalFunction)dlsym(handle, "darkroom_vertical_neon");
+    if (function) gNeonStatus |= 8; /* expected kernel symbol resolved */
     return function;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_darkroom_PixelResampler_nativeNeonAvailable(JNIEnv *, jclass) {
     return neonVerticalFunction() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_darkroom_PixelResampler_nativeNeonStatus(JNIEnv *, jclass) {
+    neonVerticalFunction();
+    return (jint)gNeonStatus;
+}
+
+/* Compile-time properties of the loaded scalar resampler library.
+   bit 0: ARMv7+, bit 1: VFP instructions enabled, bit 2: compiled with NEON. */
+extern "C" JNIEXPORT jint JNICALL
+Java_org_darkroom_PixelResampler_nativeResamplerBuildFlags(JNIEnv *, jclass) {
+    jint flags = 0;
+#if defined(__ARM_ARCH) && (__ARM_ARCH >= 7)
+    flags |= 1;
+#endif
+#if defined(__VFP_FP__)
+    flags |= 2;
+#endif
+#if defined(__ARM_NEON)
+    flags |= 4;
+#endif
+    return flags;
 }
 
 extern "C" JNIEXPORT void JNICALL
