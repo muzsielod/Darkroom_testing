@@ -421,10 +421,23 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
             (jlong)(resampler_monotonic_ns() - verticalStarted);
     }
 
+    uint64_t freeStarted = collectTimings ? resampler_monotonic_ns() : 0;
     free(horizontal);
     free(cachedSourceRows);
+    if (collectTimings) timingValues[10] =
+        (jlong)(resampler_monotonic_ns() - freeStarted);
+
+    uint64_t releaseStarted = collectTimings ? resampler_monotonic_ns() : 0;
     env->ReleaseIntArrayElements(sourceArray, source, JNI_ABORT);
+    if (collectTimings) timingValues[7] =
+        (jlong)(resampler_monotonic_ns() - releaseStarted);
+
+    releaseStarted = collectTimings ? resampler_monotonic_ns() : 0;
     env->ReleaseIntArrayElements(outputArray, output, 0);
+    if (collectTimings) timingValues[8] =
+        (jlong)(resampler_monotonic_ns() - releaseStarted);
+
+    releaseStarted = collectTimings ? resampler_monotonic_ns() : 0;
     env->ReleaseIntArrayElements(xFirstArray, xFirst, JNI_ABORT);
     env->ReleaseIntArrayElements(xLimitArray, xLimit, JNI_ABORT);
     env->ReleaseDoubleArrayElements(xWeightsArray, xWeights, JNI_ABORT);
@@ -433,9 +446,16 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
     env->ReleaseIntArrayElements(yLimitArray, yLimit, JNI_ABORT);
     env->ReleaseDoubleArrayElements(yWeightsArray, yWeights, JNI_ABORT);
     env->ReleaseDoubleArrayElements(yWeightSumsArray, yWeightSums, JNI_ABORT);
+    if (collectTimings) timingValues[9] =
+        (jlong)(resampler_monotonic_ns() - releaseStarted);
 
     if (invalidPlan) {
         throw_illegal_argument(env,
             "Separable resampling plan does not match the requested source row window");
+        return;
+    }
+    if (collectTimings) {
+        timingValues[11] = (jlong)(resampler_monotonic_ns() - nativeStarted);
+        env->SetLongArrayRegion(timingArray, 0, 12, timingValues);
     }
 }
