@@ -80,8 +80,7 @@ public class Pipeline {
                 + " output_copy_ms=" + copyMs
                 + " processing_pause_ms=" + pauseMs
                 + " strip_rows=" + stripRows
-                + " resampler_backend=" + resamplerBackend
-;
+                + " resampler_backend=" + resamplerBackend;
         }
     }
     public static final String PREFIX = "DRK";
