@@ -179,21 +179,64 @@ struct ResampleRgb {
 typedef int (*NeonVerticalFunction)(const double *, const float *, int, int, int, int,
     const double *, double, const double *, int32_t *);
 static volatile int gNeonStatus = 0;
+static char gCpuFeatureLine[256] = "not_read";
+static int contains_neon_token(const char *text) {
+    const char *p = text;
+    while (*p) {
+        while (*p && !((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')
+                || (*p >= '0' && *p <= '9') || *p == '_')) ++p;
+        const char *start = p;
+        while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')
+                || (*p >= '0' && *p <= '9') || *p == '_') ++p;
+        if (p - start == 4) {
+            char token[5];
+            for (int i = 0; i < 4; ++i) {
+                char c = start[i];
+                token[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+            }
+            token[4] = 0;
+            if (strcmp(token, "neon") == 0) return 1;
+        }
+    }
+    return 0;
+}
 static NeonVerticalFunction neonVerticalFunction() {
     static int checked = 0;
     static NeonVerticalFunction function = 0;
     if (checked) return function;
     checked = 1;
     gNeonStatus = 0;
+    strcpy(gCpuFeatureLine, "features_line_not_found");
     FILE *cpu = fopen("/proc/cpuinfo", "r");
-    if (!cpu) return 0;
+    if (!cpu) {
+        strcpy(gCpuFeatureLine, "cpuinfo_unreadable");
+        return 0;
+    }
     gNeonStatus |= 1; /* cpuinfo readable */
     char line[512];
     int hasNeon = 0;
     while (fgets(line, sizeof(line), cpu)) {
-        if ((strstr(line, "Features") || strstr(line, "features"))
-                && strstr(line, "neon")) {
-            hasNeon = 1;
+        char lowered[512];
+        size_t n = strlen(line);
+        if (n >= sizeof(lowered)) n = sizeof(lowered) - 1;
+        for (size_t i = 0; i < n; ++i) {
+            char c = line[i];
+            lowered[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+        }
+        lowered[n] = 0;
+        char *feature = strstr(lowered, "features");
+        if (feature) {
+            const char *value = strchr(line, ':');
+            if (value) ++value; else value = line;
+            size_t length = strlen(value);
+            if (length >= sizeof(gCpuFeatureLine)) length = sizeof(gCpuFeatureLine) - 1;
+            memcpy(gCpuFeatureLine, value, length);
+            gCpuFeatureLine[length] = 0;
+            while (length > 0 && (gCpuFeatureLine[length - 1] == '\n'
+                    || gCpuFeatureLine[length - 1] == '\r')) {
+                gCpuFeatureLine[--length] = 0;
+            }
+            hasNeon = contains_neon_token(value);
             break;
         }
     }
@@ -217,6 +260,12 @@ extern "C" JNIEXPORT jint JNICALL
 Java_org_darkroom_PixelResampler_nativeNeonStatus(JNIEnv *, jclass) {
     neonVerticalFunction();
     return (jint)gNeonStatus;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_darkroom_PixelResampler_nativeCpuFeatureLine(JNIEnv *env, jclass) {
+    neonVerticalFunction();
+    return env->NewStringUTF(gCpuFeatureLine);
 }
 
 /* Compile-time properties of the loaded scalar resampler library.
