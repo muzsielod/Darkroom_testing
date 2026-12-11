@@ -136,7 +136,6 @@ public class MainActivity extends Activity {
             manualIndex = i; manualTotal = n; manualPercent = pct;
             if (screen == BUSY) {
                 updateBusy();
-                ((TextView) findViewById(R.id.busy_status)).setText("Diagnostic: " + stage);
             }
         }
         public void onFinished(boolean cancelled, String error, String logPath, boolean repeat) {
@@ -824,7 +823,8 @@ public class MainActivity extends Activity {
         int index = manual ? manualIndex : WatchService.busyIndex;
         int total = manual ? manualTotal : WatchService.busyTotal;
         int percent = manual ? manualPercent : WatchService.percent;
-        ((TextView) findViewById(R.id.busy_status)).setText(diagnosticQueue != null ? "Diagnostic test" : (manual ? "" : WatchService.status));
+        ((TextView) findViewById(R.id.busy_title)).setText(diagnosticQueue != null ? "Running photo test..." : "Developing photo...");
+        ((TextView) findViewById(R.id.busy_status)).setText(manual ? "" : WatchService.status);
         ((TextView) findViewById(R.id.busy_count)).setText(index + "/" + total);
         ((TextView) findViewById(R.id.busy_percent)).setText(percent + "%");
         ((ProgressBar) findViewById(R.id.busy_bar)).setProgress(percent);
