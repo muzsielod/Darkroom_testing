@@ -57,10 +57,10 @@
             android:layout_height="wrap_content" android:minHeight="0dp" android:textSize="13sp" android:textStyle="bold"
             android:focusable="true" android:text="Back"/>
         <CheckBox android:id="@+id/fullres" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:focusable="true" android:textSize="12sp" android:text="Full resolution"/>
+            android:focusable="true" android:textSize="12sp" android:text="Full-size photos"/>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textSize="10sp" android:paddingLeft="8dp" android:paddingBottom="4dp"
-            android:text="Off: 50% of source pixels (24 MP → 12 MP; APS-C 12 MP → 6 MP)."/>
+            android:text="Off: smaller files and faster development. On: keep the original image size."/>
         <CheckBox android:id="@+id/date_imprint" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:focusable="true"
             android:textSize="12sp" android:text="Date and time imprint"/>
