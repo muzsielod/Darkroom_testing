@@ -584,7 +584,7 @@ public class WatchService extends Service {
             private int lastMilestone = -1;
 
             public void onStage(String stage, int pct) {
-                status = "Developing " + file.getName() + " - " + stage;
+                status = "Developing " + file.getName();
                 percent = pct;
                 int milestone = pct / 10;
                 if (milestone != lastMilestone) {
