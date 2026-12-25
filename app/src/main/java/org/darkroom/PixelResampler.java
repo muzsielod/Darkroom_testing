@@ -42,7 +42,7 @@ final class PixelResampler {
                     // FilmLook uses this same library; no second native dependency is introduced.
                     System.loadLibrary("darkroom_film");
                     String key = context == null ? null : validationKey(context);
-                    SharedPreferences prefs = context == null ? null
+                    SharedPreferences prefs = context == null || key == null ? null
                         : context.getSharedPreferences(VALIDATION_PREFS, Context.MODE_PRIVATE);
                     boolean directPassed = prefs != null
                         && key.equals(prefs.getString("direct_pass_key", ""));
@@ -100,12 +100,13 @@ final class PixelResampler {
     }
 
     private static String validationKey(Context context) {
-        String version = "unknown";
+        final String version;
         try {
             version = Integer.toString(context.getPackageManager()
                 .getPackageInfo(context.getPackageName(), 0).versionCode);
         } catch (Exception unavailable) {
-            // A missing package version must not accidentally match another app release.
+            // Without a trustworthy app version, validate normally but do not persist a pass.
+            return null;
         }
         return version + "|" + Build.CPU_ABI + "|" + Build.CPU_ABI2 + "|"
             + Build.FINGERPRINT + "|native-resampler-r" + NATIVE_VALIDATION_REVISION;
