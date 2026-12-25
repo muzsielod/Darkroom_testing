@@ -18,6 +18,13 @@ android {
     dependencies {
         testImplementation 'junit:junit:4.13.2'
     }
+    buildTypes {
+        debug {
+            // Keep experimental APKs side-by-side with the installed Darkroom build.
+            applicationIdSuffix ".perf"
+            versionNameSuffix "-perf"
+        }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     sourceSets.main.assets.srcDir(licenseAssets)
 }
