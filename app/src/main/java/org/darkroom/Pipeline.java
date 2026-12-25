@@ -388,7 +388,8 @@ public class Pipeline {
         // A roughly 768k-pixel strip keeps working buffers bounded while reducing
         // region-decode calls and strip-boundary overhead. The OOM fallback halves this.
         int stripRows = Math.max(16, Math.min(256, 768000 / Math.max(1, width))) & ~1;
-        int[] input = null, output = null, freshRows = null, cachedInput = null;
+        int[] input = null, output = null, freshRows = null;
+        int[] cachedInput = null, nextCachedInput = null;
         int cachedRows = 0;
         int row = 0;
         int nextPause = 1;
@@ -404,6 +405,7 @@ public class Pipeline {
             }
             int top = Math.max(0, row - margin), bottom = Math.min(height, row + rows + margin);
             int inputRows = bottom - top;
+            int rowsToCache = Math.min(inputRows, margin * 2);
             try {
                 if (input == null || input.length < width * inputRows) {
                     input = new int[width * inputRows];
@@ -429,25 +431,42 @@ public class Pipeline {
                         System.arraycopy(freshRows, 0, input, width * reuseRows, width * rowsToRead);
                     }
                 }
-                int rowsToCache = Math.min(inputRows, margin * 2);
+                // Keep the previous cache intact until this strip processes successfully;
+                // that lets the OOM fallback retry the same row with a smaller strip.
                 if (rowsToCache > 0) {
-                    if (cachedInput == null || cachedInput.length < width * rowsToCache) {
-                        cachedInput = new int[width * rowsToCache];
+                    if (nextCachedInput == null || nextCachedInput.length < width * rowsToCache) {
+                        nextCachedInput = new int[width * rowsToCache];
                     }
                     System.arraycopy(input, width * (inputRows - rowsToCache),
-                        cachedInput, 0, width * rowsToCache);
+                        nextCachedInput, 0, width * rowsToCache);
                 }
-                cachedRows = rowsToCache;
             } catch (OutOfMemoryError e) {
                 if (stripRows <= 8) throw new MemoryException(e);
                 stripRows = Math.max(8, stripRows / 2) & ~1;
                 input = null;
                 output = null;
                 freshRows = null;
+                nextCachedInput = null;
                 continue;
             }
             long filmStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
-            look.process(input, width, inputRows, row - top, rows, output, row);
+            try {
+                look.process(input, width, inputRows, row - top, rows, output, row);
+            } catch (OutOfMemoryError e) {
+                if (stripRows <= 8) throw new MemoryException(e);
+                stripRows = Math.max(8, stripRows / 2) & ~1;
+                input = null;
+                output = null;
+                freshRows = null;
+                nextCachedInput = null;
+                continue;
+            }
+            if (rowsToCache > 0) {
+                int[] previousCache = cachedInput;
+                cachedInput = nextCachedInput;
+                nextCachedInput = previousCache;
+            }
+            cachedRows = rowsToCache;
             if (timings != null) timings.filmMs += SystemClock.elapsedRealtime() - filmStarted;
             if (imprint != null) imprint.draw(output, width, row, rows);
             checkCancelled(progress);
