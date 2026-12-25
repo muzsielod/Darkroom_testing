@@ -193,7 +193,7 @@ public class Pipeline {
             } else {
                 // Class initialization includes the native compatibility self-test. Keep that
                 // one-time worker cost out of the geometry-plan timing and report it separately.
-                PixelResampler.initialize();
+                PixelResampler.initialize(context);
                 timings.nativeValidationMs = PixelResampler.validationTimeMs();
                 timings.resamplerBackend = PixelResampler.backendName();
                 long planStarted = SystemClock.elapsedRealtime();

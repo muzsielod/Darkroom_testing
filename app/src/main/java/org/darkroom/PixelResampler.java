@@ -3,6 +3,9 @@
  * Licensed under the GNU General Public License version 2 or later. See LICENSE. */
 package org.darkroom;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
 import java.util.Arrays;
 
 /**
@@ -16,47 +19,97 @@ final class PixelResampler {
     private static final double HALF_PIXEL_SCALE = 1.0 / Math.sqrt(2.0);
     private static volatile boolean nativeAvailable;
     private static volatile boolean separableAvailable;
+    private static volatile boolean initialized;
     private static volatile String backend = "java_library_unavailable";
     private static volatile long validationMs;
+    // Bump when either native resampler kernel's output/ABI contract changes.
+    private static final int NATIVE_VALIDATION_REVISION = 1;
+    private static final String VALIDATION_PREFS = "darkroom_native_validation";
     static final int NATIVE_TIMING_COUNT = 12;
 
-    static {
-        long validationStarted = System.nanoTime();
-        try {
+    /**
+     * Load and validate native kernels once. A successful self-test is reusable across app
+     * launches only for the same app version, ABI, device build and native validation revision.
+     * Missing libraries and failed validations are deliberately never cached.
+     */
+    static void initialize(Context context) {
+        if (initialized) return;
+        synchronized (PixelResampler.class) {
+            if (initialized) return;
+            long validationStarted = System.nanoTime();
             try {
-                // FilmLook uses this same library. Loading it here makes the resampler available
-                // before FilmLook is constructed, without introducing another native library.
-                System.loadLibrary("darkroom_film");
-                if (validateNativeKernel()) {
-                    nativeAvailable = true;
-                    try {
-                        separableAvailable = validateNativeSeparableKernel();
-                    } catch (UnsatisfiedLinkError unavailable) {
-                        separableAvailable = false;
-                    } catch (RuntimeException invalidKernel) {
-                        separableAvailable = false;
+                try {
+                    // FilmLook uses this same library; no second native dependency is introduced.
+                    System.loadLibrary("darkroom_film");
+                    String key = context == null ? null : validationKey(context);
+                    SharedPreferences prefs = context == null ? null
+                        : context.getSharedPreferences(VALIDATION_PREFS, Context.MODE_PRIVATE);
+                    boolean directPassed = prefs != null
+                        && key.equals(prefs.getString("direct_pass_key", ""));
+                    if (directPassed) {
+                        nativeAvailable = true;
+                    } else {
+                        nativeAvailable = validateNativeKernel();
+                        if (nativeAvailable && prefs != null) {
+                            prefs.edit().putString("direct_pass_key", key).commit();
+                        }
                     }
-                    backend = separableAvailable
-                        ? "native_cpp_separable" : "native_cpp_direct_fallback";
-                } else {
+
+                    if (nativeAvailable) {
+                        boolean separablePassed = prefs != null
+                            && key.equals(prefs.getString("separable_pass_key", ""));
+                        if (separablePassed) {
+                            separableAvailable = true;
+                        } else {
+                            try {
+                                separableAvailable = validateNativeSeparableKernel();
+                                if (separableAvailable && prefs != null) {
+                                    prefs.edit().putString("separable_pass_key", key).commit();
+                                }
+                            } catch (UnsatisfiedLinkError unavailable) {
+                                separableAvailable = false;
+                            } catch (RuntimeException invalidKernel) {
+                                separableAvailable = false;
+                            } catch (OutOfMemoryError insufficientScratch) {
+                                separableAvailable = false;
+                            }
+                        }
+                    }
+                    backend = nativeAvailable
+                        ? (separableAvailable ? "native_cpp_separable" : "native_cpp_direct_fallback")
+                        : "java_fallback_validation";
+                } catch (UnsatisfiedLinkError unavailable) {
+                    nativeAvailable = false;
+                    separableAvailable = false;
+                    backend = "java_fallback_missing_symbol";
+                } catch (RuntimeException invalidKernel) {
                     nativeAvailable = false;
                     separableAvailable = false;
                     backend = "java_fallback_validation";
                 }
-            } catch (UnsatisfiedLinkError unavailable) {
-                nativeAvailable = false;
-                backend = "java_fallback_missing_symbol";
-            } catch (RuntimeException invalidKernel) {
-                nativeAvailable = false;
-                backend = "java_fallback_validation";
+            } finally {
+                validationMs = (System.nanoTime() - validationStarted) / 1_000_000L;
+                initialized = true;
             }
-        } finally {
-            validationMs = (System.nanoTime() - validationStarted) / 1_000_000L;
         }
     }
 
-    /** Forces native loading/self-validation before the caller starts its plan timer. */
-    static void initialize() { }
+    /** Compatibility entry point for tests or callers without an Android Context. */
+    static void initialize() {
+        initialize(null);
+    }
+
+    private static String validationKey(Context context) {
+        String version = "unknown";
+        try {
+            version = Integer.toString(context.getPackageManager()
+                .getPackageInfo(context.getPackageName(), 0).versionCode);
+        } catch (Exception unavailable) {
+            // A missing package version must not accidentally match another app release.
+        }
+        return version + "|" + Build.CPU_ABI + "|" + Build.CPU_ABI2 + "|"
+            + Build.FINGERPRINT + "|native-resampler-r" + NATIVE_VALIDATION_REVISION;
+    }
 
     static long validationTimeMs() {
         return validationMs;
