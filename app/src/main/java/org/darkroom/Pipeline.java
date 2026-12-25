@@ -319,11 +319,20 @@ public class Pipeline {
             fo = null;
             timings.jpegEncodeMs += SystemClock.elapsedRealtime() - jpegFinishStarted;
             if (!directOutput) {
-                long copyStarted = SystemClock.elapsedRealtime();
-                copyOutput(context, tmp, out, p);
-                timings.copyMs += SystemClock.elapsedRealtime() - copyStarted;
+                // Both files are normally on the SD-card volume. A same-volume rename
+                // publishes the completed JPEG without writing it a second time.
+                // Keep the existing copy path for MediaStore targets or failed renames.
+                if (target.uri == null && !out.exists() && tmp.renameTo(out)) {
+                    target.complete = true;
+                } else {
+                    long copyStarted = SystemClock.elapsedRealtime();
+                    copyOutput(context, tmp, out, p);
+                    timings.copyMs += SystemClock.elapsedRealtime() - copyStarted;
+                    target.complete = true;
+                }
+            } else {
+                target.complete = true;
             }
-            target.complete = true;
             p.onStage("Saving", 100);
         } finally {
             if (fo != null) { try { fo.close(); } catch (IOException e) { /* ignore */ } }
@@ -376,28 +385,65 @@ public class Pipeline {
             JpegWriter writer, Progress progress, int pauseCount, ProfileTimings timings)
             throws IOException, InterruptedException {
         int width = source.width(), height = source.height(), margin = look.margin();
-        int stripRows = Math.max(8, Math.min(64, 200000 / width)) & ~1; // target ~200k pixels per strip, keep even
-        // Short images keep the previous granularity so scheduled cooling pauses are not skipped.
-        if (height < 512) stripRows = Math.min(stripRows, 32);
-        int[] input = null, output = null;
+        // A roughly 768k-pixel strip keeps working buffers bounded while reducing
+        // region-decode calls and strip-boundary overhead. The OOM fallback halves this.
+        int stripRows = Math.max(16, Math.min(256, 768000 / Math.max(1, width))) & ~1;
+        int[] input = null, output = null, freshRows = null, cachedInput = null;
+        int cachedRows = 0;
         int row = 0;
         int nextPause = 1;
         while (row < height) {
             checkCancelled(progress);
             int rows = Math.min(stripRows, height - row);
+            // Stop exactly at each scheduled pause boundary so larger strips do not change
+            // pause spacing or make a pause drift by as much as one strip.
+            int pauseRow = -1;
+            if (nextPause <= pauseCount) {
+                pauseRow = (int) (((long) height * nextPause + pauseCount) / (pauseCount + 1));
+                rows = Math.min(rows, Math.max(1, pauseRow - row));
+            }
             int top = Math.max(0, row - margin), bottom = Math.min(height, row + rows + margin);
             int inputRows = bottom - top;
             try {
                 if (input == null || input.length < width * inputRows) {
                     input = new int[width * inputRows];
                     output = new int[width * rows];
+                } else if (output == null || output.length < width * rows) {
+                    output = new int[width * rows];
                 }
-                source.readRows(top, inputRows, input);
+                // FilmLook's denoise stage modifies its input. Preserve the raw trailing
+                // context before processing, then reuse it as the next strip's leading rows.
+                int reuseRows = Math.min(cachedRows, inputRows);
+                if (reuseRows > 0) {
+                    System.arraycopy(cachedInput, 0, input, 0, width * reuseRows);
+                }
+                int rowsToRead = inputRows - reuseRows;
+                if (rowsToRead > 0) {
+                    if (reuseRows == 0) {
+                        source.readRows(top, inputRows, input);
+                    } else {
+                        if (freshRows == null || freshRows.length < width * rowsToRead) {
+                            freshRows = new int[width * rowsToRead];
+                        }
+                        source.readRows(top + reuseRows, rowsToRead, freshRows);
+                        System.arraycopy(freshRows, 0, input, width * reuseRows, width * rowsToRead);
+                    }
+                }
+                int rowsToCache = Math.min(inputRows, margin * 2);
+                if (rowsToCache > 0) {
+                    if (cachedInput == null || cachedInput.length < width * rowsToCache) {
+                        cachedInput = new int[width * rowsToCache];
+                    }
+                    System.arraycopy(input, width * (inputRows - rowsToCache),
+                        cachedInput, 0, width * rowsToCache);
+                }
+                cachedRows = rowsToCache;
             } catch (OutOfMemoryError e) {
                 if (stripRows <= 8) throw new MemoryException(e);
                 stripRows = Math.max(8, stripRows / 2) & ~1;
                 input = null;
                 output = null;
+                freshRows = null;
                 continue;
             }
             long filmStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
@@ -411,8 +457,7 @@ public class Pipeline {
             row += rows;
             progress.onStage("Film look " + width + "x" + height + " (" + FilmLook.processingBackend() + ")",
                 10 + (int) ((long) row * 85 / height));
-            if (row < height && nextPause <= pauseCount
-                    && (long) row * (pauseCount + 1) >= (long) height * nextPause) {
+            if (row < height && nextPause <= pauseCount && row >= pauseRow) {
                 nextPause++;
                 progress.onStage("Processing pause", 10 + (int) ((long) row * 85 / height));
                 long pauseStarted = timings == null ? 0 : SystemClock.elapsedRealtime();

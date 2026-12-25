@@ -75,6 +75,8 @@ public class FilmLook {
     private short[] lumH, cbH, crH, cbT, crT, cbF, crF;
     private final int[] xa, xb, xw;
     private int[] glow, lumBuf;
+    private int[] nativeParameters;
+    private int nativeParametersGlowWidth = -1, nativeParametersGlowHeight = -1;
     private int gw, gh;
     private int[] gx1, gx2, gwx; // per-column glow sampling tables
 
@@ -640,15 +642,11 @@ public class FilmLook {
         return ((fine * 144 + medium * 76 + coarse * 36) * 300) >> 16;
     }
 
-    /**
-     * in: inRows rows of w ARGB pixels; the first topRows (0 or 1) are context only.
-     * Writes 'rows' processed rows into out. y0 = global y of the first output row.
-     */
-    public void process(int[] in, int w, int inRows, int topRows, int rows, int[] out, int y0) {
-        if (rh > 0) chromaDenoise(in, w, inRows);
-        int[] lumIn = prepareLuminance(in, w, inRows);
-        if (nativeAvailable) {
-            int[] parameters = new int[] {
+    /** Build the immutable native parameter block once per look/glow geometry. */
+    private int[] nativeParameters() {
+        if (nativeParameters == null || nativeParametersGlowWidth != gw
+                || nativeParametersGlowHeight != gh) {
+            nativeParameters = new int[] {
                 rh, grainAmt, seed, imgW, imgH, grainColour, glowAmt, glowR, glowG, glowB,
                 highlightTone, shadowTone, sharpAmt, bw ? 1 : 0, mixing ? 1 : 0,
                 spectral ? 1 : 0, hueResponse ? 1 : 0,
@@ -660,6 +658,21 @@ public class FilmLook {
                 grainAmt > 0 ? grainCoarse.seed : 0,
                 gw, gh
             };
+            nativeParametersGlowWidth = gw;
+            nativeParametersGlowHeight = gh;
+        }
+        return nativeParameters;
+    }
+
+    /**
+     * in: inRows rows of w ARGB pixels; the first topRows (0 or 1) are context only.
+     * Writes 'rows' processed rows into out. y0 = global y of the first output row.
+     */
+    public void process(int[] in, int w, int inRows, int topRows, int rows, int[] out, int y0) {
+        if (rh > 0) chromaDenoise(in, w, inRows);
+        int[] lumIn = prepareLuminance(in, w, inRows);
+        if (nativeAvailable) {
+            int[] parameters = nativeParameters();
             try {
                 nativeProcess(in, w, inRows, topRows, rows, out, y0,
                     lutR, lutG, lutB, satTab, grainTone,

@@ -49,6 +49,7 @@ public class PipelineRowsTest {
         FilmStock stock = new FilmStock("test", "Test", "");
         stock.grainColor = 0.6;
         DevelopSettings settings = new DevelopSettings();
+        settings.detail = 0; // Exercise chroma denoise and its input-buffer mutation across strips.
 
         int[] rendered = new int[pixels.length];
         new FilmLook(stock, settings, 231, width, height)
@@ -171,5 +172,42 @@ public class PipelineRowsTest {
             percentages.add(percent);
         }
         public boolean isCancelled() { return cancelled; }
+    }
+
+    @Test public void overlappingContextRowsAreReadOnlyOnceAcrossLargeStrips() throws Exception {
+        final int width = 17, height = 600;
+        final int[] pixels = new int[width * height];
+        final int[] rowReads = new int[height];
+        Random random = new Random(0x71a5);
+        for (int i = 0; i < pixels.length; i++) pixels[i] = random.nextInt() | 0xff000000;
+
+        Class<?> pixelSourceType = Class.forName("org.darkroom.Pipeline$PixelSource");
+        Object countedSource = Proxy.newProxyInstance(pixelSourceType.getClassLoader(),
+            new Class<?>[] { pixelSourceType }, new InvocationHandler() {
+                public Object invoke(Object proxy, Method method, Object[] args) {
+                    if ("width".equals(method.getName())) return width;
+                    if ("height".equals(method.getName())) return height;
+                    if ("readRows".equals(method.getName())) {
+                        int top = (Integer) args[0], rows = (Integer) args[1];
+                        for (int y = top; y < top + rows; y++) rowReads[y]++;
+                        System.arraycopy(pixels, top * width, (int[]) args[2], 0, rows * width);
+                        return null;
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                }
+            });
+
+        FilmStock stock = new FilmStock("test", "Test", "");
+        DevelopSettings settings = new DevelopSettings();
+        settings.detail = 0;
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        JpegWriter writer = new JpegWriter(output, width, height, 92);
+        writeRows(countedSource, new FilmLook(stock, settings, 0x71a5, width, height),
+            writer, new RecordingProgress(), 0);
+        writer.finish();
+
+        for (int y = 0; y < height; y++) {
+            assertEquals("source row " + y + " should be decoded only once", 1, rowReads[y]);
+        }
     }
 }
