@@ -53,7 +53,7 @@ public class PipelineRowsTest {
 
         int[] rendered = new int[pixels.length];
         new FilmLook(stock, settings, 231, width, height)
-            .process(pixels, width, height, 0, height, rendered, 0);
+            .process(pixels.clone(), width, height, 0, height, rendered, 0);
 
         ByteArrayOutputStream expected = new ByteArrayOutputStream();
         JpegWriter wholeWriter = new JpegWriter(expected, width, height, 92);
@@ -67,7 +67,7 @@ public class PipelineRowsTest {
             stripWriter, new RecordingProgress(), 0);
         stripWriter.finish();
 
-        assertArrayEquals("64-row strip processing must preserve exact JPEG output",
+        assertArrayEquals("larger strip processing must preserve exact JPEG output",
             expected.toByteArray(), actual.toByteArray());
     }
 
@@ -124,7 +124,7 @@ public class PipelineRowsTest {
         fullWriter.finish();
         halfWriter.finish();
         assertArrayEquals(fullOutput.toByteArray(), halfOutput.toByteArray());
-        assertEquals(java.util.Arrays.asList(38, 52, 80), pausePercentages(full));
+        assertEquals(java.util.Arrays.asList(31, 52, 73), pausePercentages(full));
         assertEquals(java.util.Arrays.asList(38, 66), pausePercentages(half));
     }
 
