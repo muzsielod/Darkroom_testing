@@ -22,8 +22,10 @@ static inline int tone_weight(int value) {
     return (t * t * (768 - 2 * t)) >> 16;
 }
 static inline int lerp4(int a, int b, int c, int d, int wx, int wy) {
-    return (((a * (256 - wx) + b * wx) * (256 - wy))
-        + ((c * (256 - wx) + d * wx) * wy)) >> 16;
+    // Keep both axes unrounded until the final shift, including signed grain.
+    const int top = a * 256 + (b - a) * wx;
+    const int bottom = c * 256 + (d - c) * wx;
+    return (top * 256 + (bottom - top) * wy) >> 16;
 }
 // Coordinate multipliers and offsets used by the deterministic grain hash.
 // Keeping the y/seed terms outside the pixel loop preserves the exact 32-bit hash
@@ -50,12 +52,12 @@ static inline int noise_value_from_bases(uint32_t xTerm,
 }
 static inline int monochrome_luma(int r, int g, int b, int wr, int wg, int wb,
         const jint *srgbToLinear, const jint *linearToSrgb) {
-    int64_t linear = ((int64_t)srgbToLinear[r] * wr
-        + (int64_t)srgbToLinear[g] * wg
-        + (int64_t)srgbToLinear[b] * wb + 32768LL) >> 16;
-    if (linear < 0) linear = 0;
-    if (linear > 65535) linear = 65535;
-    int index = (int)((linear * 4096LL + 32767LL) / 65535LL);
+    // Nonnegative weights sum to 65536. The largest rounded sum is
+    // 65535 * 65536 + 32768, which fits in an unsigned 32-bit register.
+    const uint32_t linear = ((uint32_t)srgbToLinear[r] * wr
+        + (uint32_t)srgbToLinear[g] * wg
+        + (uint32_t)srgbToLinear[b] * wb + 32768U) >> 16;
+    const uint32_t index = (linear * 4096U + 32767U) / 65535U;
     return linearToSrgb[index];
 }
 static inline int spectral_pixel(int r, int g, int b,
@@ -103,23 +105,30 @@ static inline int spectral_pixel(int r, int g, int b,
     int nb = (irM[8] * r + irM[9] * g + irM[10] * b + irM[11] * nir) >> 8;
     return (clamp8(nr) << 16) | (clamp8(ng) << 8) | clamp8(nb);
 }
+// ceil(2^24 / delta). For |difference| <= delta <= 255 the excess
+// is < 255/65536, smaller than the minimum nonzero gap 1/255 to
+// the next integer. Apply the sign after truncating, as in Java.
+static inline int hue_fraction(int difference, uint32_t reciprocal) {
+    const int magnitude = (abs(difference) * reciprocal) >> 16;
+    return difference < 0 ? -magnitude : magnitude;
+}
+
 static inline void hue_response(int *r, int *g, int *b,
-        const jint *shiftTable, const jint *satTable) {
+        const jint *shiftTable, const jint *satTable, const uint32_t *recip) {
     int max = *r > *g ? (*r > *b ? *r : *b) : (*g > *b ? *g : *b);
     int min = *r < *g ? (*r < *b ? *r : *b) : (*g < *b ? *g : *b);
     int delta = max - min;
     if (delta < 3 || max == 0) return;
     int hue;
     if (max == *r) {
-        hue = ((*g - *b) * 256) / delta;
+        hue = hue_fraction(*g - *b, recip[delta]);
         if (hue < 0) hue += 1536;
     } else if (max == *g) {
-        hue = 512 + ((*b - *r) * 256) / delta;
+        hue = 512 + hue_fraction(*b - *r, recip[delta]);
     } else {
-        hue = 1024 + ((*r - *g) * 256) / delta;
+        hue = 1024 + hue_fraction(*r - *g, recip[delta]);
     }
-    hue %= 1536;
-    if (hue < 0) hue += 1536;
+    // The three sectors above already return a hue in [0,1535].
     int adjustedHue = (hue + shiftTable[hue]) % 1536;
     if (adjustedHue < 0) adjustedHue += 1536;
     int adjustedDelta = (delta * satTable[hue] + 128) >> 8;
@@ -328,6 +337,11 @@ Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
                             : (77*r + 151*g + 28*b) >> 8;
                     }
                 }
+                uint32_t recip[256];
+                if (hueResponse) {
+                    for (unsigned d = 3; d <= 255; ++d)
+                        recip[d] = ((1U << 24) + d - 1) / d;
+                }
                 for (int j = 0; j < rows; ++j) {
                     const int ri = j + topRows, gy = y0 + j;
                     int mediumYWeight = 0, coarseYWeight = 0;
@@ -384,6 +398,8 @@ Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
                         y1 = f >> 8; y2 = (y1 + 1 < glowHeight) ? y1 + 1 : glowHeight - 1; wy = f & 255;
                     }
 
+                    int lastLeft = -1, lastRight = -1;
+                    int left[3] = {0}, right[3] = {0};
                     for (int x = 0; x < width; ++x) {
                         const int pixel = in[ri * width + x];
                         int r = (pixel >> 16) & 255, g = (pixel >> 8) & 255, b = pixel & 255;
@@ -432,7 +448,7 @@ Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
                         }
                         r = rr; g = gg; b = bb;
 
-                        if (hueResponse) hue_response(&r, &g, &b, hueShift, hueSat);
+                        if (hueResponse) hue_response(&r, &g, &b, hueShift, hueSat, recip);
 
                         int lum = (77 * r + 151 * g + 28 * b) >> 8;
                         if (sharpAmt > 0) {
@@ -457,20 +473,29 @@ Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
 
                         if (glow) {
                             const int x0 = gx0[x], x1 = gx1[x], wx = gxw[x];
-                            const int p00 = glow[y1 * glowWidth + x0], p01 = glow[y1 * glowWidth + x1];
-                            const int p10 = glow[y2 * glowWidth + x0], p11 = glow[y2 * glowWidth + x1];
-                            const int hr0 = lerp4((p00 >> 16) & 255, (p01 >> 16) & 255,
-                                (p10 >> 16) & 255, (p11 >> 16) & 255, wx, wy);
-                            const int hg0 = lerp4((p00 >> 8) & 255, (p01 >> 8) & 255,
-                                (p10 >> 8) & 255, (p11 >> 8) & 255, wx, wy);
-                            const int hb0 = lerp4(p00 & 255, p01 & 255, p10 & 255, p11 & 255, wx, wy);
+                            // Consecutive output pixels usually share a preview cell.
+                            // Cache both vertical edges in Q8, without rounding between axes.
+                            if (x0 != lastLeft || x1 != lastRight) {
+                                lastLeft = x0; lastRight = x1;
+                                const int a = glow[y1 * glowWidth + x0], b0 = glow[y1 * glowWidth + x1];
+                                const int c = glow[y2 * glowWidth + x0], d = glow[y2 * glowWidth + x1];
+                                for (int k = 0; k < 3; ++k) {
+                                    int shift = k * 8;
+                                    left[k] = ((a >> shift) & 255) * (256 - wy) + ((c >> shift) & 255) * wy;
+                                    right[k] = ((b0 >> shift) & 255) * (256 - wy) + ((d >> shift) & 255) * wy;
+                                }
+                            }
+                            const int hr0 = (left[2] * (256 - wx) + right[2] * wx) >> 16;
+                            const int hg0 = (left[1] * (256 - wx) + right[1] * wx) >> 16;
+                            const int hb0 = (left[0] * (256 - wx) + right[0] * wx) >> 16;
                             r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
                             g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
                             b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
                         }
 
+                        const bool neutral = bw && !glow && !hueResponse;
                         if (grainAmt > 0) {
-                            const int luma = (77 * r + 151 * g + 28 * b) >> 8;
+                            const int luma = neutral ? r : (77 * r + 151 * g + 28 * b) >> 8;
                             const int medium = grain_sample(x, mediumYWeight,
                                 mCellX, mWeightX, medium0, medium1);
                             const int coarse = grain_sample(x, coarseYWeight,
@@ -481,7 +506,9 @@ Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
                             const int scale = grainAmt * grainTone[luma];
                             const int delta = (baseNoise * scale) >> 16;
                             const int gainIndex = clamp8(delta + 80);
-                            if (grainColour > 0 && !bw) {
+                            if (neutral) {
+                                r = (uint8_t)densityGrain[(gainIndex << 8) | r];
+                            } else if (grainColour > 0 && !bw) {
                                 const int redNoise = composite_noise(noise_value_from_bases(noiseXTerm,
                                     redNoiseBase, redNoiseOffsetBase), medium, coarse);
                                 const int blueNoise = composite_noise(noise_value_from_bases(noiseXTerm,
@@ -501,7 +528,9 @@ Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
                                 b = (uint8_t)densityGrain[(gainIndex << 8) | b];
                             }
                         }
-                        out[j * width + x] = (jint)(0xFF000000U
+                        out[j * width + x] = neutral
+                            ? (jint)(0xff000000U | (uint32_t)r * 0x010101U)
+                            : (jint)(0xFF000000U
                             | ((uint32_t)clamp8(r) << 16)
                             | ((uint32_t)clamp8(g) << 8)
                             | (uint32_t)clamp8(b));

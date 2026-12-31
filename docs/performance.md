@@ -29,3 +29,11 @@ Stop watching. Hold Delete on Home, choose **Choose test**, **CPU benchmark**, t
 The isolated worker uses the built-in Portra 400 profile, a deterministic 6000 by 32 strip and a synthetic glow map. Trial 0 warms both paths. Six pairs alternate order, comparing every pixel. The single-thread time divided by the two-thread time uses the median of each series. Efficiency is the ratio divided by two expressed as a percentage. CPU time divided by wall time above one suggests overlap. Read the affinity masks alongside the online CPU list. Feature flags are reported by the OS. Missing information is inconclusive.
 
 The test covers the film kernel and scheduling overhead. JPEG, resampling, glow preparation and logging are outside the timer. Results do not predict whole-photo speedup. Ordinary development stays single-threaded.
+
+## Single-core test build
+
+Darkroom SC uses org.darkroom.singlecore so an earlier debug signature cannot block it. Its settings and watch journal are separate. Logs and photos share the SD card. Stop watching in all other installations first. Use a manual batch on the same JPEG, built-in film, resolution and slider values. Hold Delete on Home to enable logs. Leave row reuse and short pauses off for the first comparison.
+
+The reference is 3f447b6. The native kernel uses integer reciprocals for hue division, unsigned arithmetic for monochrome exposure, a neutral grain path and cached vertical glow samples. Resampling combines two or three cached rows directly into RGB and keeps double precision and the original rounding order. Other support sizes retain the general path. Run bash tools/native-parity.sh on Linux to compare against the original film and resize digests.
+
+The benchmark reported both threads restricted to CPU 3 on one ILCE-7. The test build leaves affinity and the single processing thread unchanged. No assembly or NEON is required. Native streaming JPEG decoding, complete native table caching and dedicated kernels for every film family remain open. Direct writes in the first camera logs did not exercise the staged rename path.

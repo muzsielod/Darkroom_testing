@@ -171,6 +171,30 @@ struct ResampleRgb {
     double blue;
 };
 
+// The camera's half-pixel-count mode spans two or three source rows.
+// Accumulate and pack in one traversal, with the original operation order.
+template<int Rows>
+static void combine_rows(const ResampleRgb *a, const ResampleRgb *b, const ResampleRgb *c,
+        const double *weights, const double *xTotals, double yTotal, jint *dst, int width) {
+    for (int x = 0; x < width; ++x) {
+        double red = a[x].red * weights[0] + b[x].red * weights[1];
+        double green = a[x].green * weights[0] + b[x].green * weights[1];
+        double blue = a[x].blue * weights[0] + b[x].blue * weights[1];
+        if (Rows == 3) {
+            red += c[x].red * weights[2];
+            green += c[x].green * weights[2];
+            blue += c[x].blue * weights[2];
+        }
+        const double total = xTotals[x] * yTotal;
+        // Nonnegative area weights make each normalized value a convex
+        // combination of 8-bit channels. Keep division for exact tie rounding.
+        const uint32_t r = (uint32_t)(red / total + 0.5);
+        const uint32_t g = (uint32_t)(green / total + 0.5);
+        const uint32_t bl = (uint32_t)(blue / total + 0.5);
+        dst[x] = (jint)(0xff000000U | (r << 16) | (g << 8) | bl);
+    }
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass,
         jintArray sourceArray, jint sourceWidth, jint sourceHeight,
@@ -289,6 +313,15 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
     for (jint i = 0; i < ringRows; ++i) cachedSourceRows[i] = -1;
     int invalidPlan = 0;
 
+    // Check immutable column geometry once per strip.
+    for (int x = 0; x < outputWidth; ++x) {
+        if (xFirst[x] < 0 || xLimit[x] <= xFirst[x] || xLimit[x] > sourceWidth
+            || xLimit[x] - xFirst[x] > xStride || !(xWeightSums[x] > 0.0)) {
+            invalidPlan = 1;
+            break;
+        }
+    }
+
     /* Process output rows in order. A source row's horizontal sum is computed once while
        it remains in the sliding vertical support window, then reused by following rows. */
     for (jint oy = outputTop; oy < outputTop + outputRows && !invalidPlan; ++oy) {
@@ -334,13 +367,12 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 const jint sx0 = xFirst[ox];
                 const jint sx1 = xLimit[ox];
                 const jint xWeightBase = ox * xStride;
-                if (sx0 < 0 || sx1 <= sx0 || sx1 > sourceWidth) {
-                    invalidPlan = 1;
-                    break;
-                }
-
-                double red = 0.0, green = 0.0, blue = 0.0;
-                for (jint sx = sx0; sx < sx1; ++sx) {
+                const uint32_t first = (uint32_t)sourceRow[sx0];
+                const double w0 = xWeights[xWeightBase];
+                double red = ((first >> 16) & 255U) * w0;
+                double green = ((first >> 8) & 255U) * w0;
+                double blue = (first & 255U) * w0;
+                for (jint sx = sx0 + 1; sx < sx1; ++sx) {
                     const double weight = xWeights[xWeightBase + sx - sx0];
                     const uint32_t pixel = (uint32_t)sourceRow[sx];
                     red += ((pixel >> 16) & 255U) * weight;
@@ -380,6 +412,21 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
            across output pixels to improve locality while preserving increasing-sy accumulation
            order for every output channel. */
         uint64_t verticalStarted = collectTimings ? resampler_monotonic_ns() : 0;
+        const int support = sy1 - sy0;
+        if (support == 2 || support == 3) {
+            const int second = (firstSlot + 1) % ringRows;
+            const int third = (second + 1) % ringRows;
+            const ResampleRgb *a = horizontal + (size_t)firstSlot * outputWidth;
+            const ResampleRgb *b = horizontal + (size_t)second * outputWidth;
+            const ResampleRgb *c = horizontal + (size_t)third * outputWidth;
+            if (support == 2)
+                combine_rows<2>(a,b,c,yWeights+yWeightBase,xWeightSums,verticalTotal,output+outRow,outputWidth);
+            else
+                combine_rows<3>(a,b,c,yWeights+yWeightBase,xWeightSums,verticalTotal,output+outRow,outputWidth);
+            if (collectTimings) timingValues[6] +=
+                (jlong)(resampler_monotonic_ns() - verticalStarted);
+            continue;
+        }
         for (jint ox = 0; ox < outputWidth; ++ox) {
             vertical[ox].red = 0.0;
             vertical[ox].green = 0.0;
