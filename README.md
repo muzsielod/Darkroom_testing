@@ -91,7 +91,7 @@ Grain and halation are off at 0. Contrast and saturation are neutral at 50; B&W 
 remain monochrome. Highlight Rolloff compresses bright tones above 0 but cannot restore
 clipped highlights. The full-resolution choice applies globally; when off, output dimensions are scaled by √0.5 in each direction so total pixel count is halved.
 Grain combines fine deterministic noise with softly clustered texture, follows a
-resolution-aware profile size, and is reduced toward deep shadows and bright highlights.
+small fixed cell size, and is reduced toward deep shadows and bright highlights.
 Conventional black-and-white films also expose a Colour Filter adjustment: Neutral, Yellow,
 Orange, Red, Green or Blue. The filter is saved separately for each monochrome stock and
 defaults to Neutral; monochrome infrared profiles keep their spectral conversion instead. It changes how coloured scene elements translate to grey, not the colour of
@@ -339,11 +339,9 @@ shadow toe (positive lifts it; negative deepens it) and `toneShoulder` (0 to 0.8
 highlights above the shoulder start. These are creative profile controls, not calibrated measurements
 of a specific emulsion. `grainFloor` (0-1, default 0.125) is how much grain remains in shadows and highlights, and
 `grainColor` (0-1) blends shared grain structure into independently placed fine grain in the red and
-blue dye layers. `grainSize` scales the grain structure: 1 means a 4-pixel medium cell at a 3 MP working
-size (long side about 1732 px); the cell scales with image dimensions, so full- and half-resolution
-exports retain the same grain size relative to the photograph. The grain engine combines fine,
-medium and coarser deterministic stochastic fields, applies the perturbation in linear-light exposure
-space, then converts back to sRGB. Grain remains deterministic and continuous across processing strips.
+blue dye layers. A grainSize of 1 uses two-pixel cells. Larger values use three-pixel cells.
+Fine noise and a weaker local texture are combined in linear-light exposure space. The broad
+grain field has been removed. Grain stays deterministic and continuous across processing strips.
 `halationRadius` (share of the image long edge, 0.005-0.08), `halationR`, `halationG` and
 `halationB` (0-1) set the glow size and linear-light colour gains. `halationThreshold` (0.25-0.98,
 default 0.68) is the linear-light highlight-key midpoint, `halationSoftness` (0.02-0.60, default

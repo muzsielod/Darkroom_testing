@@ -36,19 +36,16 @@ public class FilmGrainRegressionTest {
         }
     }
 
-    @Test public void grainCellScalesWithOutputResolution() {
-        assertEquals(4, FilmLook.grainCellForSize(1732, 1155, 1));
-        assertEquals(8, FilmLook.grainCellForSize(3464, 2310, 1));
-        assertEquals(16, FilmLook.grainCellForSize(3464, 2310, 2));
-        assertEquals(8, FilmLook.grainCellForSize(1732, 1155, 2));
-        // Full and half-size outputs of the same source retain the same relative grain scale.
-        assertEquals(FilmLook.grainCellForSize(3464, 2310, 1) / 2,
-            FilmLook.grainCellForSize(1732, 1155, 1));
+    @Test public void grainCellsStaySmallAtCameraResolution() {
+        for (int w : new int[]{1732, 4243, 6000}) {
+            assertEquals(2, FilmLook.grainCellForSize(w, 1155, 1));
+            assertEquals(3, FilmLook.grainCellForSize(1155, w, 2));
+            assertEquals(3, FilmLook.grainCellForSize(w, 1155, 99));
+        }
     }
 
-
-    @Test public void grainContainsSpatialCorrelationBeyondSinglePixelNoise() {
-        int width = 256, height = 192;
+    @Test public void grainCorrelationIsLocal() {
+        int width = 6000, height = 64;
         int[] input = new int[width * height], output = new int[input.length];
         java.util.Arrays.fill(input, 0xff808080);
         FilmStock stock = new FilmStock("test", "Test", "");
@@ -57,10 +54,10 @@ public class FilmGrainRegressionTest {
         new FilmLook(stock, settings, 23, width, height).process(input, width, height, 0, height, output, 0);
 
         double near = horizontalCovariance(output, width, height, 1);
-        double medium = horizontalCovariance(output, width, height, 4);
+        double medium = horizontalCovariance(output, width, height, 8);
         double distant = horizontalCovariance(output, width, height, 24);
         assertTrue("adjacent grain should share fine spatial structure", near > distant);
-        assertTrue("the medium/coarse layers should remain correlated beyond one pixel", medium > distant);
+        assertTrue("no broad texture", Math.abs(medium) < 0.2 * near && Math.abs(distant) < 0.2 * near);
     }
 
     @Test public void grainOffLeavesTheNeutralPipelineUntouched() {

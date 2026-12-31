@@ -78,9 +78,9 @@ public final class NativeParity {
             throw new AssertionError("Missing profiles or backend fallback");
         StringBuilder digest = new StringBuilder();
         for (byte b : hash.digest()) digest.append(String.format("%02x",b & 255));
-        // ce03576: native and Java clamp the top denoise neighbour differently.
-        String expected = fast ? "11c627359dd5cf95ad7187da91c0fed065ee0dace79565ae09c254bbd90553d8"
-            : "efaefc42a0b8d468d2cee5e66172c04cf721b34db38369cff2b5b9eee3c26d2a";
+        // Fine grain reference based on dae192e: native and Java clamp the top denoise neighbour differently.
+        String expected = fast ? "45610e6b57dc04ebe6bead60d7d35e5f1adaaa906067bdd4d58612265cb496c6"
+            : "61b5df41775d992d1e4f632231c26c75aea47efa2da1cbe0a5cebaeaf0707848";
         System.out.println("Film cases: "+count+" "+digest);
         if (!expected.equals(digest.toString())) throw new AssertionError("Film output changed");
     }

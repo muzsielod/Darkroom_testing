@@ -37,3 +37,17 @@ Darkroom SC uses org.darkroom.singlecore so an earlier debug signature cannot bl
 The reference is 3f447b6. The native kernel uses integer reciprocals for hue division, unsigned arithmetic for monochrome exposure, a neutral grain path and cached vertical glow samples. Resampling combines two or three cached rows directly into RGB and keeps double precision and the original rounding order. Other support sizes retain the general path. Run bash tools/native-parity.sh on Linux to compare against the original film and resize digests.
 
 The benchmark reported both threads restricted to CPU 3 on one ILCE-7. The test build leaves affinity and the single processing thread unchanged. No assembly or NEON is required. Native streaming JPEG decoding, complete native table caching and dedicated kernels for every film family remain open. Direct writes in the first camera logs did not exercise the staged rename path.
+
+## Darkroom Fine
+
+This test build has its own application ID and preferences. Stop all other watchers first.
+The starting point is dae192e. GitHub PR 11's ARMv7 scalar path is in its ancestry.
+PR 8's unmerged two-scale experiment inspired removal of the coarse field. This variant
+also limits the remaining correlated field to two or three pixels and lowers its coefficient
+from 76 to 48. Fine noise keeps its weight of 144. Film assets, sliders, halation, tone
+curves, resizing and JPEG encoding are unchanged.
+
+Run bash tools/native-parity.sh with a Linux JDK and g++. The new film digests were
+calculated separately using the previous three-field implementation with the coarse weight
+set to zero, the smaller cells and the new local weight. Java and native denoising retain
+their existing distinct top-edge behaviour.
