@@ -34,6 +34,18 @@ public final class NativeParity {
                         throw new AssertionError(w+"x"+h+" quality "+q);
                     count++;
                 }
+        // Neutral blocks with all possible grays, odd edges and colour
+        // on either side exercise both chroma DC predictor transitions.
+        for (int q : new int[]{1,50,92,100}) {
+            int w = 67, h = 33;
+            int[] rgb = pixels((w+5)*h, 42);
+            for (int y=0; y<h; y++) for (int x=0; x<w; x++)
+                if ((x>=16 && x<48) || x>=64)
+                    rgb[3+y*(w+5)+x] = 0xff000000 | (((y%16)*16+x%16)*0x10101);
+            if (!Arrays.equals(encode(w,h,q,false,rgb), encode(w,h,q,true,rgb)))
+                throw new AssertionError("Gray MCU mismatch q="+q);
+            count++;
+        }
         System.out.println("Byte-identical JPEGs: " + count);
     }
 

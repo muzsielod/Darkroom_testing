@@ -64,7 +64,7 @@ public class Prefs {
 
     // Session only. Restarting the process restores the conservative timing.
     static volatile boolean shortPauses;
-    static volatile boolean reuseRows;
+    static volatile boolean reuseRows = true;
     static int batchDelayMs() { return shortPauses ? 5000 : 15000; }
 
     public static boolean fullRes(Context c) { return sp(c).getBoolean("fullres", false); }

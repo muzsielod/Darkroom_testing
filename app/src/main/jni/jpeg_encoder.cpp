@@ -57,6 +57,13 @@ struct Encoder {
     static int category(int v) {
         return v ? 32 - __builtin_clz((unsigned)(v < 0 ? -v : v)) : 0;
     }
+    void zeroChroma(int &prev) {
+        const int diff = -prev, cat = category(diff);
+        symbol(2, cat);
+        if (cat) bits(diff < 0 ? diff - 1 : diff, cat);
+        symbol(3, 0);
+        prev = 0;
+    }
     int block(float *d, const float *fq, int prev, int table) {
         fdct(d);
         int zz[64];
@@ -111,17 +118,34 @@ extern "C" JNIEXPORT jint JNICALL Java_org_darkroom_JpegWriter_encodeBand(
     Encoder e = {tables, dst, size, 0, (unsigned)st[0], st[1]};
     for (int mx = 0; mx < width && e.used <= size; mx += 16) {
         float y[4][64], cb[256], cr[256], chroma[64];
+        // Test actual pixels so coloured imprints and transitions keep
+        // their chroma. Every neutral byte produces exactly 128 in both
+        // chroma formulas under the strict floating point build flags.
+        bool gray = true;
+        const int cols = width - mx < 16 ? width - mx : 16;
+        for (int i = 0; i < 16 && gray; ++i) {
+            for (int x = 0; x < cols; ++x) {
+                unsigned v = rgb[i * width + mx + x];
+                if ((v ^ (v >> 8)) & 65535U) { gray = false; break; }
+            }
+        }
         for (int i = 0; i < 16; ++i) {
             for (int x = 0; x < 16; ++x) {
                 unsigned p = rgb[i * width + (mx + x < width ? mx + x : width - 1)];
                 float r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
                 y[(i / 8) * 2 + x / 8][(i % 8) * 8 + x % 8] =
                     (0.299f * r + 0.587f * g + 0.114f * b) - 128.f;
+                if (gray) continue;
                 cb[i*16+x] = -0.168736f * r - 0.331264f * g + 0.5f * b + 128.f;
                 cr[i*16+x] = 0.5f * r - 0.418688f * g - 0.081312f * b + 128.f;
             }
         }
         for (int k = 0; k < 4; ++k) st[2] = e.block(y[k], q, st[2], 0);
+        if (gray) {
+            e.zeroChroma(st[3]);
+            e.zeroChroma(st[4]);
+            continue;
+        }
         for (int c = 0; c < 2; ++c) {
             for (int i = 0; i < 64; ++i)
                 chroma[i] = sample((c ? cr : cb) + (i / 8) * 32 + (i % 8) * 2);

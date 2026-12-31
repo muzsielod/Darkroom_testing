@@ -85,7 +85,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=fine_s short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -404,7 +404,10 @@ public class Pipeline {
             JpegWriter writer, Progress progress, int pauseCount, ProfileTimings timings)
             throws IOException, InterruptedException {
         int width = source.width(), height = source.height(), margin = look.margin();
-        int stripRows = Math.max(8, Math.min(64, 200000 / width)) & ~1; // target ~200k pixels per strip, keep even
+        // Full-size strips align to JPEG MCU rows. Half exports also retain
+        // a source buffer at roughly twice the output pixel count.
+        int budget = source instanceof ResampledPixelSource ? 340000 : 384000;
+        int stripRows = Math.max(8, Math.min(96, budget / width)) & ~1;
         // Short images keep the previous granularity so scheduled cooling pauses are not skipped.
         if (height < 512) stripRows = Math.min(stripRows, 32);
         int[] input = null, output = null;

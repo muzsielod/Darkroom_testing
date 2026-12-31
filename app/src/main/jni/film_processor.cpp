@@ -114,7 +114,7 @@ static inline int hue_fraction(int difference, uint32_t reciprocal) {
 }
 
 static inline void hue_response(int *r, int *g, int *b,
-        const jint *shiftTable, const jint *satTable, const uint32_t *recip) {
+        const uint16_t *adjusted, const jint *satTable, const uint32_t *recip) {
     int max = *r > *g ? (*r > *b ? *r : *b) : (*g > *b ? *g : *b);
     int min = *r < *g ? (*r < *b ? *r : *b) : (*g < *b ? *g : *b);
     int delta = max - min;
@@ -129,8 +129,7 @@ static inline void hue_response(int *r, int *g, int *b,
         hue = 1024 + hue_fraction(*r - *g, recip[delta]);
     }
     // The three sectors above already return a hue in [0,1535].
-    int adjustedHue = (hue + shiftTable[hue]) % 1536;
-    if (adjustedHue < 0) adjustedHue += 1536;
+    const int adjustedHue = adjusted[hue];
     int adjustedDelta = (delta * satTable[hue] + 128) >> 8;
     if (adjustedDelta < 0) adjustedDelta = 0;
     if (adjustedDelta > max) adjustedDelta = max;
@@ -333,7 +332,12 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
                     }
                 }
                 uint32_t recip[256];
+                uint16_t adjusted[1536];
                 if (hueResponse) {
+                    for (int h = 0; h < 1536; ++h) {
+                        int v = (h + hueShift[h]) % 1536;
+                        adjusted[h] = v < 0 ? v + 1536 : v;
+                    }
                     for (unsigned d = 3; d <= 255; ++d)
                         recip[d] = ((1U << 24) + d - 1) / d;
                 }
@@ -381,6 +385,7 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
                         y1 = f >> 8; y2 = (y1 + 1 < glowHeight) ? y1 + 1 : glowHeight - 1; wy = f & 255;
                     }
 
+                    bool darkCell = false;
                     int lastLeft = -1, lastRight = -1;
                     int left[3] = {0}, right[3] = {0};
                     for (int x = 0; x < width; ++x) {
@@ -431,7 +436,7 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
                         }
                         r = rr; g = gg; b = bb;
 
-                        if (hueResponse) hue_response(&r, &g, &b, hueShift, hueSat, recip);
+                        if (hueResponse) hue_response(&r, &g, &b, adjusted, hueSat, recip);
 
                         int lum = (77 * r + 151 * g + 28 * b) >> 8;
                         if (sharpAmt > 0) {
@@ -462,18 +467,26 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
                                 lastLeft = x0; lastRight = x1;
                                 const int a = glow[y1 * glowWidth + x0], b0 = glow[y1 * glowWidth + x1];
                                 const int c = glow[y2 * glowWidth + x0], d = glow[y2 * glowWidth + x1];
-                                for (int k = 0; k < 3; ++k) {
+                                darkCell = ((a | b0 | c | d) & 0xffffff) == 0;
+                                if (!darkCell) for (int k = 0; k < 3; ++k) {
                                     int shift = k * 8;
                                     left[k] = ((a >> shift) & 255) * (256 - wy) + ((c >> shift) & 255) * wy;
                                     right[k] = ((b0 >> shift) & 255) * (256 - wy) + ((d >> shift) & 255) * wy;
                                 }
                             }
-                            const int hr0 = (left[2] * (256 - wx) + right[2] * wx) >> 16;
-                            const int hg0 = (left[1] * (256 - wx) + right[1] * wx) >> 16;
-                            const int hb0 = (left[0] * (256 - wx) + right[0] * wx) >> 16;
-                            r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
-                            g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
-                            b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
+                            if (darkCell) {
+                                // Keep the original linear-light round trip even for zero glow.
+                                r = (uint8_t)screenLinear[clamp8(r) << 8];
+                                g = (uint8_t)screenLinear[clamp8(g) << 8];
+                                b = (uint8_t)screenLinear[clamp8(b) << 8];
+                            } else {
+                                const int hr0 = (left[2] * (256 - wx) + right[2] * wx) >> 16;
+                                const int hg0 = (left[1] * (256 - wx) + right[1] * wx) >> 16;
+                                const int hb0 = (left[0] * (256 - wx) + right[0] * wx) >> 16;
+                                r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
+                                g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
+                                b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
+                            }
                         }
 
                         const bool neutral = bw && !glow && !hueResponse;

@@ -16,7 +16,7 @@ android {
     namespace 'org.darkroom'
     compileSdkVersion 33
     defaultConfig {
-        applicationId "org.darkroom.finegrain"
+        applicationId "org.darkroom.finespeed"
         minSdkVersion 10      // Sony camera Android (2.3-4.x)
         targetSdkVersion 28   // installs on modern phones; legacy storage access kept
         versionCode 2
