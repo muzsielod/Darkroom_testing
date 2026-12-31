@@ -6,9 +6,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.INJECT_EVENTS"/>
     <application android:icon="@android:drawable/ic_menu_camera" android:requestLegacyExternalStorage="true"
-        android:label="Darkroom Fine"
+        android:label="Darkroom Trace"
         android:theme="@android:style/Theme.Black.NoTitleBar">
-        <activity android:name="org.darkroom.MainActivity" android:label="Darkroom Fine" android:launchMode="singleTask">
+        <activity android:name="org.darkroom.MainActivity" android:label="Darkroom Trace" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

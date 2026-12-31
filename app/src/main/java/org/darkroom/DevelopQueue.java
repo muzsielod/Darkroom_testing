@@ -127,13 +127,17 @@ public class DevelopQueue extends Thread {
         ManualCaptureMonitor monitor = null;
         try {
             startDiagnosticLog(n);
+            trace("FINE_TRACE acquiring wake lock");
             PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
             wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darkroom:manual-processing");
             wakeLock.acquire();
+            trace("FINE_TRACE acquiring power guard");
             powerGuard = SonyPowerGuard.acquire(context, "manual batch");
             trace("POWER_GUARD requested: Sony automatic power-off suppression for manual batch");
             monitor = new ManualCaptureMonitor();
+            trace("FINE_TRACE starting capture monitor");
             monitor.start();
+            trace("FINE_TRACE waiting for capture quiet period");
             final ManualCaptureMonitor capture = monitor;
             for (int i = 0; i < n && !cancelled; i++) {
                 if (i > 0) {
@@ -159,9 +163,11 @@ public class DevelopQueue extends Thread {
                                 if (cancelled || capture.interrupted(generation)) {
                                     throw new InterruptedException("Processing paused");
                                 }
+                                trace("FINE_TRACE checking memory");
                                 MemoryGuard.check(context, f);
                                 File output = Pipeline.unusedOutputFor(f);
                                 trace("OUTPUT " + output.getAbsolutePath());
+                                trace("FINE_TRACE starting development worker");
                                 WorkerClient.process(context, f, output, scratchDir, stock, settings,
                                     new Pipeline.ProfileProgress() {
                                     public void onProfile(String summary) {

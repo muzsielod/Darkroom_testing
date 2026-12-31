@@ -217,6 +217,7 @@ public class Pipeline {
             } else {
                 // Class initialization includes the native compatibility self-test. Keep that
                 // one-time worker cost out of the geometry-plan timing and report it separately.
+                p.onStage("Resize setup", 3);
                 PixelResampler.initialize();
                 timings.nativeValidationMs = PixelResampler.validationTimeMs();
                 timings.resamplerBackend = PixelResampler.backendName();
@@ -318,6 +319,7 @@ public class Pipeline {
             if (W <= 0 || H <= 0) throw new IOException("Invalid image dimensions");
             long setupStarted = SystemClock.elapsedRealtime();
             DateImprint imprint = prepareDateImprint(context, glowFile, dateImprint, W, H);
+            p.onStage("Film setup", 4);
             FilmLook look = new FilmLook(st, s, seed, W, H);
             timings.setupMs += SystemClock.elapsedRealtime() - setupStarted;
             if (look.wantsGlow()) {
@@ -327,6 +329,7 @@ public class Pipeline {
             }
             checkCancelled(p);
             long writerSetupStarted = SystemClock.elapsedRealtime();
+            p.onStage("JPEG writer setup", 7);
             String comment = filmComment(st, s, W, H);
             byte[] exif = JpegExif.create(glowFile, comment, W, H);
             target = openOutput(context, tmp);
@@ -416,10 +419,12 @@ public class Pipeline {
             int top = Math.max(0, row - margin), bottom = Math.min(height, row + rows + margin);
             int inputRows = bottom - top;
             try {
+                if (row == 0 && timings != null) progress.onStage("First strip buffers", 8);
                 if (input == null || input.length < width * inputRows) {
                     input = new int[width * Math.min(height, stripRows + 2 * margin)];
                     output = new int[width * rows];
                 }
+                if (row == 0 && timings != null) progress.onStage("First strip read", 8);
                 source.readRows(top, inputRows, input);
             } catch (OutOfMemoryError e) {
                 if (stripRows <= 8) throw new MemoryException(e);
@@ -429,11 +434,13 @@ public class Pipeline {
                 continue;
             }
             long filmStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
+            if (row == 0 && timings != null) progress.onStage("First film pass", 9);
             look.process(input, width, inputRows, row - top, rows, output, row);
             if (timings != null) timings.filmMs += SystemClock.elapsedRealtime() - filmStarted;
             if (imprint != null) imprint.draw(output, width, row, rows);
             checkCancelled(progress);
             long jpegStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
+            if (row == 0 && timings != null) progress.onStage("First JPEG band", 9);
             writer.writeRows(output, 0, width, rows);
             if (timings != null) timings.jpegEncodeMs += SystemClock.elapsedRealtime() - jpegStarted;
             row += rows;

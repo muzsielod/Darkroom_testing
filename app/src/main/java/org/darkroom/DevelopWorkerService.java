@@ -64,6 +64,7 @@ public final class DevelopWorkerService extends Service {
                 if (in == null || out == null || reply == null) throw new IOException("Invalid worker request");
                 File source = new File(in), output = new File(out);
                 String scratch = job.getString("scratch");
+                progress.onStage("Worker memory check", 1);
                 MemoryGuard.check(this, source);
                 Pipeline.process(this, source, output, scratch == null ? null : new File(scratch),
                     WorkerJob.film(job), WorkerJob.settings(job), progress, job.getBoolean("full"), job.getBoolean("imprint"),
