@@ -84,10 +84,43 @@ public final class NativeParity {
         if (!result.toString().equals("32070c86be22393f359557fdf4006d4054a0b16b20f5d6a50a35e66fd7bf9d15")) throw new AssertionError("Stock colour changed");
     }
 
+    // Compare both monochrome specializations and the custom tone fallback
+    // with the pre-specialization renderer at a fixed seed.
+    static void stockMono() throws Exception {
+        FilmStock film;
+        try (InputStream input = new FileInputStream("app/src/main/assets/films/trix400.film")) {
+            film = FilmStock.read("trix400.film", input, true);
+        }
+        MessageDigest hash = MessageDigest.getInstance("SHA-256");
+        for (int filter = 0; filter < 6; filter++) {
+            for (int amount : new int[]{0, 34, 100}) {
+                int w = 701, h = 183;
+                DevelopSettings settings = DevelopSettings.forStock(film);
+                settings.bwFilter = filter;
+                settings.grain = amount;
+                if (amount == 100) settings.highlightTone = 61;
+                FilmLook look = new FilmLook(film, settings, -719901269, w, h);
+                int[] in = pixels(w*h, 41);
+                for (int y = 0; y < h; y += 46) {
+                    int n = Math.min(46, h-y);
+                    int[] out = new int[w*n];
+                    look.process(Arrays.copyOfRange(in,w*y,w*(y+n)),w,n,0,n,out,y);
+                    for (int pixel : out) for (int b = 0; b < 32; b += 8)
+                        hash.update((byte)(pixel >> b));
+                }
+            }
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte b : hash.digest()) result.append(String.format("%02x", b & 255));
+        System.out.println("Stock mono: " + result);
+        if (!result.toString().equals("ba3508e540e0cb5d96671cc57f91d0bd4808768b597585b47fd0699c79464176")) throw new AssertionError("Mono changed");
+    }
+
     public static void main(String[] args) throws Exception {
         boolean fast = args[0].equals("native");
         if (!FilmLook.processingBackend().equals(fast ? "C++" : "Java"))
             throw new AssertionError("Unexpected film backend");
+        stockMono();
         stockColour();
         if (fast) jpeg();
         File[] films = new File("app/src/main/assets/films").listFiles();

@@ -57,7 +57,9 @@ static inline int monochrome_luma(int r, int g, int b, int wr, int wg, int wb,
     const uint32_t linear = ((uint32_t)srgbToLinear[r] * wr
         + (uint32_t)srgbToLinear[g] * wg
         + (uint32_t)srgbToLinear[b] * wb + 32768U) >> 16;
-    const uint32_t index = (linear * 4096U + 32767U) / 65535U;
+    // For linear = 16*q + r, q <= 4095. The residual numerator
+    // q + 4096*r + 32767 reaches 65535 exactly when r >= 8.
+    const uint32_t index = (linear + 8U) >> 4;
     return linearToSrgb[index];
 }
 static inline int spectral_pixel(int r, int g, int b,
@@ -226,13 +228,21 @@ struct FilmStrip {
     const jint *mCellX, *mWeightX, *mWeights, *irScale, *irMatrix;
     int *firstGrid, *secondGrid;
 
-    template<bool Colour> void render() const {
+    enum Mode { General, StockColour, StockMono, StockMonoClean };
+
+    template<Mode mode> void render() const {
+        const bool Colour = mode == StockColour;
+        const bool Mono = mode == StockMono || mode == StockMonoClean;
+        const bool standard = Mono || Colour;
+        const bool withGrain = mode == StockMono || Colour || (mode == General && p[1] > 0);
         int *medium0 = firstGrid, *medium1 = secondGrid;
         int mediumLatticeY = INT_MIN;
-        const int rh = Colour ? 0 : p[0], grainAmt = p[1], seed = p[2], imgH = p[4];
+        const int rh = standard ? 0 : p[0], grainAmt = p[1], seed = p[2], imgH = p[4];
         const int grainColour = p[5];
-        const int highlightTone = Colour ? 50 : p[10], shadowTone = Colour ? 50 : p[11], sharpAmt = Colour ? 0 : p[12];
-        const int bw = Colour ? 0 : p[13], spectral = Colour ? 0 : p[15], hueResponse = Colour || p[16];
+        const int highlightTone = standard ? 50 : p[10], shadowTone = standard ? 50 : p[11], sharpAmt = standard ? 0 : p[12];
+        const bool bw = Mono || (!Colour && p[13]);
+        const bool spectral = !standard && p[15];
+        const bool hueResponse = Colour || (!Mono && p[16]);
         const int mrr = p[17], mrg = p[18], mrb = p[19], mgr = p[20], mgg = p[21], mgb = p[22];
         const int mbr = p[23], mbg = p[24], mbb = p[25];
         const int bwWeightR = p[26], bwWeightG = p[27], bwWeightB = p[28];
@@ -248,7 +258,7 @@ struct FilmStrip {
         for (int j = 0; j < rows; ++j) {
             const int ri = j + topRows, gy = y0 + j;
             int mediumYWeight = 0;
-            if (Colour || grainAmt > 0) {
+            if (withGrain) {
                 int mediumRow = gy / mediumCell;
                 if (mediumRow != mediumLatticeY) {
                     if (mediumRow == mediumLatticeY + 1) {
@@ -284,7 +294,7 @@ struct FilmStrip {
             int cb2 = ca + 1 < hrC ? ca + 1 : hrC - 1;
             const int cwy = (ri & 1) == 0 ? 192 : 64;
             int y1 = 0, y2 = 0, wy = 0;
-            if (glow && glowWidth > 0 && glowHeight > 0) {
+            if (!Mono && glow && glowWidth > 0 && glowHeight > 0) {
                 int f = imgH > 1 ? gy * (glowHeight - 1) * 256 / (imgH - 1) : 0;
                 y1 = f >> 8; y2 = (y1 + 1 < glowHeight) ? y1 + 1 : glowHeight - 1; wy = f & 255;
             }
@@ -324,7 +334,7 @@ struct FilmStrip {
                     b = (256 * b + (g - b) * mbg) >> 8;
                     r = (256 * r - rg * mrg) >> 8;
                     g = (256 * g + rg * mgr) >> 8;
-                } else if (p[14]) {
+                } else if (!Mono && p[14]) {
                     const int mr = (r * mrr + g * mrg + b * mrb) >> 8;
                     const int mg = (r * mgr + g * mgg + b * mgb) >> 8;
                     const int mb = (r * mbr + g * mbg + b * mbb) >> 8;
@@ -369,7 +379,7 @@ struct FilmStrip {
                     r = clamp8(r + delta); g = clamp8(g + delta); b = clamp8(b + delta);
                 }
 
-                if (Colour || glow) {
+                if (Colour || (!Mono && glow)) {
                     const int x0 = gx0[x], x1 = gx1[x], wx = gxw[x];
                     // Consecutive output pixels usually share a preview cell.
                     // Cache both vertical edges in Q8, without rounding between axes.
@@ -400,8 +410,8 @@ struct FilmStrip {
                     }
                 }
 
-                const bool neutral = !Colour && bw && !glow && !hueResponse;
-                if (Colour || grainAmt > 0) {
+                const bool neutral = Mono || (bw && !glow && !hueResponse);
+                if (withGrain) {
                     const int luma = neutral ? r : (77 * r + 151 * g + 28 * b) >> 8;
                     const int medium = grain_sample(x, mediumYWeight,
                         mCellX, mWeightX, medium0, medium1);
@@ -439,7 +449,7 @@ struct FilmStrip {
                     | ((uint32_t)clamp8(r) << 16)
                     | ((uint32_t)clamp8(g) << 8)
                     | (uint32_t)clamp8(b));
-                if (Colour || grainAmt > 0) noiseXTerm += NOISE_X_STEP;
+                if (withGrain) noiseXTerm += NOISE_X_STEP;
             }
         }
     }
@@ -573,9 +583,14 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
                         && grainAmt > 0 && grainColour > 0
                         && mrb == 0 && mgb == 0 && mbr == 0
                         && (unsigned)mrg <= 256 && (unsigned)mgr <= 256 && (unsigned)mbg <= 256)
-                    strip.render<true>();
-                else
-                    strip.render<false>();
+                    strip.render<FilmStrip::StockColour>();
+                else if (bw && !spectral && !mixing && !hueResponse && !glow
+                        && rh == 0 && sharpAmt == 0 && shadowTone == 50 && highlightTone == 50) {
+                    // Preserve custom B&W weights, tone curves and the exact noise seed.
+                    if (grainAmt > 0) strip.render<FilmStrip::StockMono>();
+                    else strip.render<FilmStrip::StockMonoClean>();
+                } else
+                    strip.render<FilmStrip::General>();
             }
         }
     }
