@@ -220,8 +220,11 @@ public class JpegWriter {
         for (int r = 0; r < rows; r++) {
             int base = off + r * stride, row = filled;
             if (band != null) {
-                System.arraycopy(px, base, band, row * w, w);
-                if (++filled == 16) flushBand();
+                int count = stride == w ? Math.min(16 - row, rows - r) : 1;
+                System.arraycopy(px, base, band, row * w, count * w);
+                filled += count;
+                r += count - 1;
+                if (filled == 16) flushBand();
                 continue;
             }
             float[] y = yP[row], cb = cbP[row], cr = crP[row];

@@ -228,7 +228,9 @@ public class FilmLook {
                 + (stock.hueShift[next] - stock.hueShift[index]) * (fraction / 256.0);
             double sat = stock.hueSat[index]
                 + (stock.hueSat[next] - stock.hueSat[index]) * (fraction / 256.0);
-            hueShiftTable[h] = (int) Math.round(shift * (1536.0 / 360.0));
+            // Store an equivalent shift whose sum with h is already in range.
+            int adjusted = (h + (int) Math.round(shift * (1536.0 / 360.0))) % 1536;
+            hueShiftTable[h] = (adjusted < 0 ? adjusted + 1536 : adjusted) - h;
             hueSatTable[h] = (int) Math.round(256.0 * (1.0 + sat));
         }
         return true;
@@ -397,6 +399,7 @@ public class FilmLook {
             int peak = Math.max(r, Math.max(g, b));
             int signal = (luminance * 112 + peak * 144 + 128) >> 8; // 43.75% luma, 56.25% peak
             int t = Math.max(0, Math.min(65535, ((signal - low) * 65535) / span));
+            if (t == 0) continue; // Fresh mask entries are already zero.
             int smooth = (int) (((long) t * t * (3L * 65535L - 2L * t) + 2147418112L) / 4294836225L);
             int energy = (int) (((long) smooth * signal + 32767L) / 65535L);
             // Keep the mask in 8.8 fixed point through the blur passes. A byte mask loses
@@ -426,6 +429,7 @@ public class FilmLook {
             // core/mask remain 8.8 fixed point; keep that precision until after applying
             // the glow strength so faint broad diffusion is not rounded away prematurely.
             int combinedQ8 = (core[i] * coreWeight + mask[i] * diffusionWeight + 128) >> 8;
+            if (combinedQ8 == 0) { glow[i] = 0; continue; }
             int linearEnergy = Math.min(65535,
                 (int) (((long) combinedQ8 * 257L * glowAmt + 32768L) >> 16));
             int red = linearToSrgb((int) (((long) linearEnergy * glowR + 128) >> 8));
@@ -449,7 +453,17 @@ public class FilmLook {
         return Math.max(1, (int) Math.round(Math.max(1, radiusAt800) * Math.max(1, longSide) / 800.0));
     }
 
+    private static native boolean nativeBlurPreview(int[] pixels, int[] scratch,
+            int w, int h, int radius, int passes);
+
     private static void blurGaussianApproximation(int[] pixels, int w, int h, int radius, int passes, int[] temp) {
+        if (nativeAvailable) {
+            try {
+                if (nativeBlurPreview(pixels, temp, w, h, radius, passes)) return;
+            } catch (UnsatisfiedLinkError unavailable) {
+                // Older camera libraries use the Java blur.
+            }
+        }
         for (int i = 0; i < passes; i++) blur(pixels, w, h, Math.max(1, radius), temp);
     }
 

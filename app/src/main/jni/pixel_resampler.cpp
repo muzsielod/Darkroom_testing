@@ -372,7 +372,22 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
                 double red = ((first >> 16) & 255U) * w0;
                 double green = ((first >> 8) & 255U) * w0;
                 double blue = (first & 255U) * w0;
-                for (jint sx = sx0 + 1; sx < sx1; ++sx) {
+                // Half-pixel-count plans touch two or three columns.
+                // Keep the same left-to-right double accumulation order.
+                if (sx1 - sx0 == 2 || sx1 - sx0 == 3) {
+                    const uint32_t second = (uint32_t)sourceRow[sx0 + 1];
+                    const double w1 = xWeights[xWeightBase + 1];
+                    red += ((second >> 16) & 255U) * w1;
+                    green += ((second >> 8) & 255U) * w1;
+                    blue += (second & 255U) * w1;
+                    if (sx1 - sx0 == 3) {
+                        const uint32_t third = (uint32_t)sourceRow[sx0 + 2];
+                        const double w2 = xWeights[xWeightBase + 2];
+                        red += ((third >> 16) & 255U) * w2;
+                        green += ((third >> 8) & 255U) * w2;
+                        blue += (third & 255U) * w2;
+                    }
+                } else for (jint sx = sx0 + 1; sx < sx1; ++sx) {
                     const double weight = xWeights[xWeightBase + sx - sx0];
                     const uint32_t pixel = (uint32_t)sourceRow[sx];
                     red += ((pixel >> 16) & 255U) * weight;

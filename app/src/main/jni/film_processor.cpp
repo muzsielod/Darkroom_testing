@@ -129,8 +129,8 @@ static inline void hue_response(int *r, int *g, int *b,
         hue = 1024 + hue_fraction(*r - *g, recip[delta]);
     }
     // The three sectors above already return a hue in [0,1535].
-    int adjustedHue = (hue + shiftTable[hue]) % 1536;
-    if (adjustedHue < 0) adjustedHue += 1536;
+    // FilmLook wraps the displacement once when preparing the profile.
+    const int adjustedHue = hue + shiftTable[hue];
     int adjustedDelta = (delta * satTable[hue] + 128) >> 8;
     if (adjustedDelta < 0) adjustedDelta = 0;
     if (adjustedDelta > max) adjustedDelta = max;
@@ -599,4 +599,54 @@ cleanup:
     RELEASE_INT(p, parametersArray, JNI_ABORT);
 #undef RELEASE_INT
 #undef GET_INT
+}
+
+// Blur the preview in two integer passes. The two fixed rows on the stack
+// avoid pinning the Java heap or requesting a copy of either image plane.
+// Callers supply Q8 mask values in [0,65280], so 800 terms fit in jint.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_darkroom_FilmLook_nativeBlurPreview(JNIEnv *env, jclass,
+        jintArray pixels, jintArray scratch, jint w, jint h, jint radius, jint passes) {
+    if (w <= 0 || h <= 0 || w > 800 || h > 800 || radius < 1 || radius > 800
+            || passes < 1 || passes > 3 || !pixels || !scratch
+            || env->IsSameObject(pixels, scratch)
+            || env->GetArrayLength(pixels) < w*h || env->GetArrayLength(scratch) < w*h)
+        return JNI_FALSE;
+    jint row[800], sums[800];
+    for (int pass = 0; pass < passes; ++pass) {
+        for (int y = 0; y < h; ++y) {
+            env->GetIntArrayRegion(pixels, y*w, w, row);
+            if (env->ExceptionCheck()) return JNI_FALSE;
+            int sum = 0, count = 0;
+            for (int k = 0; k <= radius && k < w; ++k) { sum += row[k]; ++count; }
+            for (int x = 0; x < w; ++x) {
+                sums[x] = sum / count;
+                if (x + radius + 1 < w) { sum += row[x + radius + 1]; ++count; }
+                if (x >= radius) { sum -= row[x - radius]; --count; }
+            }
+            env->SetIntArrayRegion(scratch, y*w, w, sums);
+            if (env->ExceptionCheck()) return JNI_FALSE;
+        }
+        // Walk vertically by adding and retiring entire contiguous rows.
+        for (int x = 0; x < w; ++x) sums[x] = 0;
+        int count = 0, next = 0;
+        for (int y = 0; y < h; ++y) {
+            while (next < h && next <= y + radius) {
+                env->GetIntArrayRegion(scratch, next*w, w, row);
+                if (env->ExceptionCheck()) return JNI_FALSE;
+                for (int x = 0; x < w; ++x) sums[x] += row[x];
+                ++next; ++count;
+            }
+            if (y > radius) {
+                env->GetIntArrayRegion(scratch, (y-radius-1)*w, w, row);
+                if (env->ExceptionCheck()) return JNI_FALSE;
+                for (int x = 0; x < w; ++x) sums[x] -= row[x];
+                --count;
+            }
+            for (int x = 0; x < w; ++x) row[x] = sums[x] / count;
+            env->SetIntArrayRegion(pixels, y*w, w, row);
+            if (env->ExceptionCheck()) return JNI_FALSE;
+        }
+    }
+    return JNI_TRUE;
 }
