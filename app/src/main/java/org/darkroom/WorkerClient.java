@@ -86,8 +86,12 @@ final class WorkerClient {
                 while (worker == null && !dead && SystemClock.elapsedRealtime() < deadline) monitor.wait(250);
                 if (worker == null || dead) throw new WorkerFailure("Development worker could not connect");
                 Message start = Message.obtain(null, DevelopWorkerService.START);
-                start.setData(WorkerJob.encode(in, out, scratch, film, settings,
-                    Prefs.fullRes(context), Prefs.dateImprint(context)));
+                Bundle request = WorkerJob.encode(in, out, scratch, film, settings,
+                    Prefs.fullRes(context), Prefs.dateImprint(context));
+                request.putBoolean("shortPauses", Prefs.shortPauses);
+                request.putBoolean("reuseRows", Prefs.reuseRows);
+                request.putBoolean("reserved", progress instanceof MemoryProgress);
+                start.setData(request);
                 start.replyTo = replies;
                 try { worker.send(start); started = true; }
                 catch (RemoteException e) { throw new WorkerFailure("Cannot send worker request: " + e); }

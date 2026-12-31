@@ -29,13 +29,33 @@ final class DiagnosticMenuController {
             + "Processing logs are " + (Prefs.diagnosticLogging(activity) ? "enabled" : "disabled")
             + "; choosing photos for a test enables them.";
         CompactDiagnosticMenu.show(activity, "Diagnostic test", message,
-            new String[] { "Choose test", Prefs.diagnosticLogging(activity) ? "Disable logs" : "Enable logs" },
+            new String[] { "Choose test", Prefs.diagnosticLogging(activity) ? "Disable logs" : "Enable logs",
+                Prefs.shortPauses ? "Restore normal pauses" : "Test shorter pauses",
+                Prefs.reuseRows ? "Disable row reuse" : "Test row reuse" },
             new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface dialog, int choice) {
                     if (choice == 0) showTestChoices();
-                    else toggleLogging();
+                    else if (choice == 1) toggleLogging();
+                    else if (choice == 2 && Prefs.shortPauses) Prefs.shortPauses = false;
+                    else if (choice == 3 && Prefs.reuseRows) Prefs.reuseRows = false;
+                    else confirmExperiment(choice == 2);
                 }
             });
+    }
+
+    private void confirmExperiment(final boolean timing) {
+        new AlertDialog.Builder(activity).setTitle("Experimental setting")
+            .setMessage(timing
+                ? "Use 5 seconds between photos and half-second processing pauses. Monitor heat and stability. "
+                    + "The capture quiet period stays at 15 seconds. Resets on process restart."
+                : "Reuse overlapping decoded rows. Check image edges on this camera. Resets on process restart.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Enable", new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface dialog, int which) {
+                    if (timing) Prefs.shortPauses = true;
+                    else Prefs.reuseRows = true;
+                }
+            }).show();
     }
 
     private void showTestChoices() {

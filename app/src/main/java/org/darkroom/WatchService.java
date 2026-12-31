@@ -49,7 +49,6 @@ public class WatchService extends Service {
 
     private static final long POLL_MS = 3000;
     private static final long DCIM_WARNING_DELAY_MS = 30000;
-    private static final long BETWEEN_PHOTOS_MS = 15000;
     private static final long CAPTURE_QUIET_MS = 15000;
     private static final long RETRY_DELAY_MS = 10000;
     private static final int MAX_ATTEMPTS = 3;
@@ -424,7 +423,7 @@ public class WatchService extends Service {
                     stop = true;
                     stopSelf();
                 } finally {
-                    nextPhotoAt = SystemClock.elapsedRealtime() + BETWEEN_PHOTOS_MS;
+                    nextPhotoAt = SystemClock.elapsedRealtime() + Prefs.batchDelayMs();
                     finishQueuedPhoto();
                 }
                 percent = 0;
@@ -580,7 +579,10 @@ public class WatchService extends Service {
 
     private Pipeline.Progress watchProgress(final File file, final String details, final long generation,
             final long pauseGeneration) {
-        return new Pipeline.Progress() {
+        return new Pipeline.ProfileProgress() {
+            public void onProfile(String summary) {
+                if (watchLog != null) trace("PROFILE " + details + " " + summary);
+            }
             private int lastMilestone = -1;
 
             public void onStage(String stage, int pct) {

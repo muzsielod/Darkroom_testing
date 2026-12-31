@@ -82,7 +82,8 @@ public class DevelopQueue extends Thread {
     }
 
     private void waitBetweenPhotos() throws InterruptedException {
-        for (int elapsed = 0; elapsed < 15000 && !cancelled; elapsed += 100) {
+        int delay = Prefs.batchDelayMs();
+        for (int elapsed = 0; elapsed < delay && !cancelled; elapsed += 100) {
             Thread.sleep(100);
         }
     }
@@ -162,7 +163,10 @@ public class DevelopQueue extends Thread {
                                 File output = Pipeline.unusedOutputFor(f);
                                 trace("OUTPUT " + output.getAbsolutePath());
                                 WorkerClient.process(context, f, output, scratchDir, stock, settings,
-                                    new Pipeline.Progress() {
+                                    new Pipeline.ProfileProgress() {
+                                    public void onProfile(String summary) {
+                                        trace("PROFILE item=" + (idx + 1) + " " + summary);
+                                    }
                                     private int milestone = -1;
                                     private String lastStage = "";
                                     public void onStage(final String stage, final int pct) {

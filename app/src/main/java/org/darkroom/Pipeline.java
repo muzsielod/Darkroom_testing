@@ -52,7 +52,9 @@ public class Pipeline {
         long nativeValidationMs;
         String resamplerBackend = "not_initialized";
         final long[] nativeResampleNs = new long[PixelResampler.NATIVE_TIMING_COUNT];
-        int stripRows;
+        int stripRows, reusedRows, seed;
+        boolean shortPauses, reuseRows, reserved;
+        String jpegBackend, publishMethod = "direct";
 
         String summary() {
             return "total_ms=" + totalMs
@@ -80,7 +82,11 @@ public class Pipeline {
                 + " output_copy_ms=" + copyMs
                 + " processing_pause_ms=" + pauseMs
                 + " strip_rows=" + stripRows
-                + " resampler_backend=" + resamplerBackend;
+                + " resampler_backend=" + resamplerBackend
+                + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
+                + " seed=" + seed + " publish=" + publishMethod
+                + " short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
     public static final String PREFIX = "DRK";
@@ -138,13 +144,23 @@ public class Pipeline {
     static synchronized void process(Context context, File in, File out, File scratchDir, FilmStock stock,
             DevelopSettings s, Progress p, boolean fullRes, boolean dateImprint)
             throws InterruptedException, IOException {
+        process(context, in, out, scratchDir, stock, s, p, fullRes, dateImprint, false, false, false);
+    }
+
+    static synchronized void process(Context context, File in, File out, File scratchDir, FilmStock stock,
+            DevelopSettings s, Progress p, boolean fullRes, boolean dateImprint, boolean shortPauses,
+            boolean reuseRows, boolean reserved) throws InterruptedException, IOException {
         if (scratchDir != null) ensureScratchDirectory(scratchDir);
         checkCancelled(p);
         ProfileTimings timings = new ProfileTimings();
+        timings.seed = out.getName().hashCode();
+        timings.shortPauses = shortPauses;
+        timings.reuseRows = reuseRows;
+        timings.reserved = reserved;
         long totalStarted = SystemClock.elapsedRealtime();
         p.onStage("Reading JPEG", 2);
         try {
-            develop(context, in, out, scratchDir, stock, s, p, out.getName().hashCode(),
+            develop(context, in, out, scratchDir, stock, s, p, timings.seed,
                 fullRes, dateImprint, timings);
             timings.totalMs = SystemClock.elapsedRealtime() - totalStarted;
             if (p instanceof ProfileProgress) {
@@ -169,18 +185,26 @@ public class Pipeline {
         opts.inSampleSize = 1;
         try {
             PixelSource decoded = new PixelSource() {
+                private final RowWindow window = new RowWindow();
                 public int width() { return sourceWidth; }
                 public int height() { return sourceHeight; }
                 public void readRows(int top, int rows, int[] pixels) throws IOException {
-                    Rect rect = new Rect(0, top, sourceWidth, top + rows);
+                    int reuse = timings.reuseRows ? window.take(pixels, sourceWidth, top, rows) : 0;
+                    timings.reusedRows += reuse;
+                    if (reuse == rows) {
+                        window.remember(pixels, top, rows);
+                        return;
+                    }
+                    Rect rect = new Rect(0, top + reuse, sourceWidth, top + rows);
                     long decodeStarted = SystemClock.elapsedRealtime();
                     Bitmap strip = null;
                     try {
                         strip = dec.decodeRegion(rect, opts);
-                        if (strip == null || strip.getWidth() != sourceWidth || strip.getHeight() != rows) {
+                        if (strip == null || strip.getWidth() != sourceWidth || strip.getHeight() != rows - reuse) {
                             throw new IOException("Decode failed");
                         }
-                        strip.getPixels(pixels, 0, sourceWidth, 0, 0, sourceWidth, rows);
+                        strip.getPixels(pixels, reuse * sourceWidth, sourceWidth, 0, 0, sourceWidth, rows - reuse);
+                        if (timings.reuseRows) window.remember(pixels, top, rows);
                     } finally {
                         if (strip != null) strip.recycle();
                         timings.decodeMs += SystemClock.elapsedRealtime() - decodeStarted;
@@ -315,12 +339,16 @@ public class Pipeline {
             checkCancelled(p);
             long jpegFinishStarted = SystemClock.elapsedRealtime();
             jw.finish();
+            timings.jpegBackend = jw.nativeEnabled() ? "C++" : "Java";
             fo.close();
             fo = null;
             timings.jpegEncodeMs += SystemClock.elapsedRealtime() - jpegFinishStarted;
             if (!directOutput) {
                 long copyStarted = SystemClock.elapsedRealtime();
-                copyOutput(context, tmp, out, p);
+                checkCancelled(p);
+                boolean moved = OutputPublisher.tryMove(tmp, out, timings.reserved);
+                if (!moved) copyOutput(context, tmp, out, p);
+                timings.publishMethod = moved ? "rename" : "copy";
                 timings.copyMs += SystemClock.elapsedRealtime() - copyStarted;
             }
             target.complete = true;
@@ -389,7 +417,7 @@ public class Pipeline {
             int inputRows = bottom - top;
             try {
                 if (input == null || input.length < width * inputRows) {
-                    input = new int[width * inputRows];
+                    input = new int[width * Math.min(height, stripRows + 2 * margin)];
                     output = new int[width * rows];
                 }
                 source.readRows(top, inputRows, input);
@@ -416,15 +444,16 @@ public class Pipeline {
                 nextPause++;
                 progress.onStage("Processing pause", 10 + (int) ((long) row * 85 / height));
                 long pauseStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
-                pauseProcessing(progress);
+                pauseProcessing(progress, timings != null && timings.shortPauses);
                 if (timings != null) timings.pauseMs += SystemClock.elapsedRealtime() - pauseStarted;
             }
         }
         if (timings != null) timings.stripRows = stripRows;
     }
 
-    private static void pauseProcessing(Progress progress) throws InterruptedException {
-        for (int elapsed = 0; elapsed < PROCESSING_PAUSE_MS; elapsed += 100) {
+    private static void pauseProcessing(Progress progress, boolean shorter) throws InterruptedException {
+        long duration = shorter ? 500 : PROCESSING_PAUSE_MS;
+        for (int elapsed = 0; elapsed < duration; elapsed += 100) {
             if (progress.isCancelled()) throw new InterruptedException("Development cancelled");
             Thread.sleep(100);
         }

@@ -62,6 +62,11 @@ public class Prefs {
         if (!saved) throw new IllegalStateException("Could not save film settings for " + stock.id);
     }
 
+    // Session only. Restarting the process restores the conservative timing.
+    static volatile boolean shortPauses;
+    static volatile boolean reuseRows;
+    static int batchDelayMs() { return shortPauses ? 5000 : 15000; }
+
     public static boolean fullRes(Context c) { return sp(c).getBoolean("fullres", false); }
     public static void setFullRes(Context c, boolean v) { sp(c).edit().putBoolean("fullres", v).commit(); }
     public static boolean dateImprint(Context c) { return dateImprint(sp(c)); }

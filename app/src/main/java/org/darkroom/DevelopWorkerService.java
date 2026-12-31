@@ -62,7 +62,8 @@ public final class DevelopWorkerService extends Service {
                     }
                     public boolean isCancelled() { return cancelled; }
                     public void onProfile(String summary) { sendProfile(reply, summary); }
-                }, job.getBoolean("full"), job.getBoolean("imprint"));
+                }, job.getBoolean("full"), job.getBoolean("imprint"),
+                job.getBoolean("shortPauses"), job.getBoolean("reuseRows"), job.getBoolean("reserved"));
             if (!DiagnosticQueue.completeJpeg(output)) throw new IOException("Output JPEG has no end marker");
         } catch (InterruptedException e) {
             result = WorkerCompletion.CANCELLED; error = e.toString();
