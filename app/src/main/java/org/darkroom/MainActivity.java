@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
             showProgress();
         }
     };
+    private final CpuTestDialog cpuTestDialog = new CpuTestDialog(this);
     private final Runnable homeDeleteLongPress = new Runnable() {
         public void run() {
             if (!homeDeleteDown || screen != HOME || isBusy()) return;
@@ -111,6 +112,7 @@ public class MainActivity extends Activity {
                 return;
             }
             new DiagnosticMenuController(MainActivity.this, new DiagnosticMenuController.Selection() {
+                public void cpuTest() { cpuTestDialog.confirm(); }
                 public void begin(boolean decoderOnly) { beginDiagnosticSelection(decoderOnly); }
             }).show();
         }
@@ -260,6 +262,7 @@ public class MainActivity extends Activity {
         ui.removeCallbacks(startManualWhenPaused);
         homeDeleteDown = false;
         deletePending = false;
+        cpuTestDialog.pause();
         super.onPause();
     }
 

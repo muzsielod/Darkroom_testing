@@ -13,6 +13,7 @@ import java.io.IOException;
 final class DiagnosticMenuController {
     interface Selection {
         void begin(boolean decoderOnly);
+        void cpuTest();
     }
 
     private final Activity activity;
@@ -61,11 +62,12 @@ final class DiagnosticMenuController {
     private void showTestChoices() {
         CompactDiagnosticMenu.show(activity, "Choose test", "",
             new String[] { "Develop photos", "Decoder memory (one photo)",
-                "Power settings (read only)", "Experimental wheel input" },
+                "Power settings (read only)", "Experimental wheel input", "CPU benchmark" },
             new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface dialog, int item) {
                     if (item == 2) showPowerSettings();
                     else if (item == 3) showWheelInput();
+                    else if (item == 4) selection.cpuTest();
                     else selection.begin(item == 1);
                 }
             });

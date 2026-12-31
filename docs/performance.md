@@ -21,3 +21,11 @@ The reference is commit `ce03576`. Use the same input JPEG, film, slider values,
 On Linux with a JDK, JAVA_HOME and g++, run `bash tools/native-parity.sh` from the repository root. The test compares complete JPEG bytes for 312 combinations of geometry and quality. Fixed-seed pixel hashes cover all 30 built-in profiles at four Detail settings. The original C++ and Java denoise paths clamp the top row differently. Separate reference digests preserve each backend's output. Recheck the references if changing film assets intentionally.
 
 A synthetic 6000 × 4000 encoder-only check on x86-64 used a repeating 32-row random RGB strip, quality 92 and a buffered digest stream. After one warmup, five alternating runs had medians of 1223 ms for Java and 850 ms for C++. The full JPEG digests matched. Camera throughput and thermal behaviour require physical testing.
+
+## CPU benchmark
+
+Stop watching. Hold Delete on Home, choose **Choose test**, **CPU benchmark**, then **Start test**. Keep the camera idle. Delete requests cancellation. A fresh Lxxxxxxx.TXT log is saved in Darkroom/LOGS without enabling general logging or opening any photos.
+
+The isolated worker uses the built-in Portra 400 profile, a deterministic 6000 by 32 strip and a synthetic glow map. Trial 0 warms both paths. Six pairs alternate order, comparing every pixel. The single-thread time divided by the two-thread time uses the median of each series. Efficiency is the ratio divided by two expressed as a percentage. CPU time divided by wall time above one suggests overlap. Read the affinity masks alongside the online CPU list. Feature flags are reported by the OS. Missing information is inconclusive.
+
+The test covers the film kernel and scheduling overhead. JPEG, resampling, glow preparation and logging are outside the timer. Results do not predict whole-photo speedup. Ordinary development stays single-threaded.

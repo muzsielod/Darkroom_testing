@@ -63,11 +63,22 @@ final class WorkerClient {
     static void process(Context context, File in, File out, File scratch, FilmStock film,
             DevelopSettings settings, Pipeline.Progress progress) throws IOException, InterruptedException {
         if (unsafeToStart) throw new WorkerFailure("Previous worker did not exit; restart the camera before developing");
-        new WorkerClient().run(context.getApplicationContext(), in, out, scratch, film, settings, progress);
+        Bundle request = WorkerJob.encode(in, out, scratch, film, settings,
+            Prefs.fullRes(context), Prefs.dateImprint(context));
+        request.putBoolean("shortPauses", Prefs.shortPauses);
+        request.putBoolean("reuseRows", Prefs.reuseRows);
+        request.putBoolean("reserved", progress instanceof MemoryProgress);
+        new WorkerClient().run(context.getApplicationContext(), request, progress);
     }
 
-    private void run(Context context, File in, File out, File scratch, FilmStock film,
-            DevelopSettings settings, final Pipeline.Progress progress) throws IOException, InterruptedException {
+    static void benchmark(Context context, Pipeline.ProfileProgress progress) throws IOException, InterruptedException {
+        if (unsafeToStart) throw new WorkerFailure("Previous worker did not exit. Restart the camera.");
+        Bundle request = new Bundle();
+        request.putBoolean("cpuTest", true);
+        new WorkerClient().run(context.getApplicationContext(), request, progress);
+    }
+
+    private void run(Context context, Bundle request, final Pipeline.Progress progress) throws IOException, InterruptedException {
         HandlerThread receiver = new HandlerThread("darkroom-worker-replies");
         receiver.start();
         final Messenger replies = new Messenger(new Handler(receiver.getLooper()) {
@@ -86,11 +97,6 @@ final class WorkerClient {
                 while (worker == null && !dead && SystemClock.elapsedRealtime() < deadline) monitor.wait(250);
                 if (worker == null || dead) throw new WorkerFailure("Development worker could not connect");
                 Message start = Message.obtain(null, DevelopWorkerService.START);
-                Bundle request = WorkerJob.encode(in, out, scratch, film, settings,
-                    Prefs.fullRes(context), Prefs.dateImprint(context));
-                request.putBoolean("shortPauses", Prefs.shortPauses);
-                request.putBoolean("reuseRows", Prefs.reuseRows);
-                request.putBoolean("reserved", progress instanceof MemoryProgress);
                 start.setData(request);
                 start.replyTo = replies;
                 try { worker.send(start); started = true; }

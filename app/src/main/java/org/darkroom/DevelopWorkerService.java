@@ -46,25 +46,30 @@ public final class DevelopWorkerService extends Service {
         int result = WorkerCompletion.OK;
         String error = "";
         try {
-            String in = job.getString("input"), out = job.getString("output");
-            if (in == null || out == null || reply == null) throw new IOException("Invalid worker request");
-            File source = new File(in), output = new File(out);
-            String scratch = job.getString("scratch");
-            MemoryGuard.check(this, source);
-            Pipeline.process(this, source, output, scratch == null ? null : new File(scratch),
-                WorkerJob.film(job), WorkerJob.settings(job), new Pipeline.ProfileProgress() {
-                    private int lastPercent = -1;
-                    private String lastStage = "";
-                    public void onStage(String stage, int percent) {
-                        if (percent == lastPercent && stage.equals(lastStage)) return;
-                        lastPercent = percent; lastStage = stage;
-                        sendProgress(reply, stage, percent);
-                    }
-                    public boolean isCancelled() { return cancelled; }
-                    public void onProfile(String summary) { sendProfile(reply, summary); }
-                }, job.getBoolean("full"), job.getBoolean("imprint"),
-                job.getBoolean("shortPauses"), job.getBoolean("reuseRows"), job.getBoolean("reserved"));
-            if (!DiagnosticQueue.completeJpeg(output)) throw new IOException("Output JPEG has no end marker");
+            Pipeline.ProfileProgress progress = new Pipeline.ProfileProgress() {
+                private int lastPercent = -1;
+                private String lastStage = "";
+                public void onStage(String stage, int percent) {
+                    if (percent == lastPercent && stage.equals(lastStage)) return;
+                    lastPercent = percent; lastStage = stage;
+                    sendProgress(reply, stage, percent);
+                }
+                public boolean isCancelled() { return cancelled; }
+                public void onProfile(String summary) { sendProfile(reply, summary); }
+            };
+            if (job.getBoolean("cpuTest")) {
+                new CpuDiagnostic(this, progress).run();
+            } else {
+                String in = job.getString("input"), out = job.getString("output");
+                if (in == null || out == null || reply == null) throw new IOException("Invalid worker request");
+                File source = new File(in), output = new File(out);
+                String scratch = job.getString("scratch");
+                MemoryGuard.check(this, source);
+                Pipeline.process(this, source, output, scratch == null ? null : new File(scratch),
+                    WorkerJob.film(job), WorkerJob.settings(job), progress, job.getBoolean("full"), job.getBoolean("imprint"),
+                    job.getBoolean("shortPauses"), job.getBoolean("reuseRows"), job.getBoolean("reserved"));
+                if (!DiagnosticQueue.completeJpeg(output)) throw new IOException("Output JPEG has no end marker");
+            }
         } catch (InterruptedException e) {
             result = WorkerCompletion.CANCELLED; error = e.toString();
         } catch (MemoryGuard.LimitException e) {
