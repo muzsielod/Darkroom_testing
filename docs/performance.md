@@ -51,3 +51,22 @@ Run bash tools/native-parity.sh with a Linux JDK and g++. The new film digests w
 calculated separately using the previous three-field implementation with the coarse weight
 set to zero, the smaller cells and the new local weight. Java and native denoising retain
 their existing distinct top-edge behaviour.
+
+## Camera-tested colour and monochrome baseline
+
+Chroma (7fd0153) includes the Mono+ (668db43) monochrome path. Standard colour profiles
+apply pointwise tone and hue in the output row before spatial glow and grain. Identical
+neighbouring colours share only the pointwise calculation. The regular Darkroom package
+retains its app ID, icon and opt-in logging. Keep row reuse and shorter pauses disabled
+unless testing those settings separately.
+
+Single Sony A7 manual runs on _DSC0306.JPG, excluding the initial capture quiet period:
+
+| Build | Film | FULL | HALF |
+|---|---|---:|---:|
+| Chroma | Portra 400 | 64.10 s | 64.37 s |
+| Chroma | CineStill 800T | 62.66 s | unmeasured |
+| Mono+ | Tri-X 400 | 38.88 s | 48.11 s |
+
+These timings are individual observations. Output filenames and grain seeds differed
+between camera runs. Use fixed seeds for pixel and JPEG comparisons on the host.
