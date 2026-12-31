@@ -86,7 +86,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=lean short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -402,8 +402,8 @@ public class Pipeline {
             preview.recycle();
         }
         checkCancelled(progress);
-        progress.onStage("Halation mask", 6);
-        look.setGlow(pixels, width, height);
+        progress.onStage("Lean halation mask", 6);
+        look.consumeGlowPreview(pixels, width, height);
     }
 
     private static void writeDevelopedRows(PixelSource source, FilmLook look, DateImprint imprint,

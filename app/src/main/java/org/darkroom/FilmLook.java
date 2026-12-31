@@ -372,6 +372,15 @@ public class FilmLook {
      * separately, approximating the localized red halo plus softer base reflection.
      */
     public void setGlow(int[] px, int w, int h) {
+        buildGlow(px, w, h, false);
+    }
+
+    // Only the decoder's disposable preview may become the retained glow map.
+    void consumeGlowPreview(int[] pixels, int w, int h) {
+        buildGlow(pixels, w, h, true);
+    }
+
+    private void buildGlow(int[] px, int w, int h, boolean owned) {
         if (glowAmt <= 0 || px == null || w <= 0 || h <= 0 || px.length < w * h) return;
         int count = w * h;
         int[] mask = new int[count];
@@ -404,7 +413,9 @@ public class FilmLook {
 
         int[] core = mask.clone();
         // The intermediate plane can become the final glow map after the last blur.
-        int[] temp = new int[count];
+        // Every preview pixel has been read. The first blur overwrites all
+        // scratch entries before reading any, including the image edges.
+        int[] temp = owned && px.length == count ? px : new int[count];
         blurGaussianApproximation(core, w, h, coreRadius, 2, temp);
 
         glow = temp;

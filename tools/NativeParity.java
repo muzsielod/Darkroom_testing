@@ -61,7 +61,7 @@ public final class NativeParity {
                 settings.shadowTone = detail == 50 ? 50 : 63;
                 settings.bwFilter = 2;
                 FilmLook look = new FilmLook(film, settings, -37231, w, h);
-                if (look.wantsGlow()) look.setGlow(pixels(31*29,22),31,29);
+                if (look.wantsGlow()) look.consumeGlowPreview(pixels(31*29,22),31,29);
                 int[] input = pixels(w*h,123);
                 for (int y = 0; y < h; y += 32) {
                     int top = Math.max(0,y-look.margin()), rows = Math.min(32,h-y);
