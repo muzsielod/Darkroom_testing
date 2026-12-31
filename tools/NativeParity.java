@@ -58,7 +58,7 @@ public final class NativeParity {
             try (InputStream input = new FileInputStream("app/src/main/assets/films/"+id+".film")) {
                 film = FilmStock.read(id+".film", input, true);
             }
-            for (int mode = 0; mode < 4; ++mode) {
+            for (int mode = 0; mode < 5; ++mode) {
                 int w = 701, h = 183;
                 DevelopSettings settings = DevelopSettings.forStock(film);
                 if (mode == 3) settings.shadowTone = 49;
@@ -69,6 +69,14 @@ public final class NativeParity {
                 if (mode == 2) Arrays.fill(preview, 0, preview.length/2, 0xff000000);
                 look.consumeGlowPreview(preview, 89, 23);
                 int[] in = pixels(w*h, 41);
+                if (mode == 4) {
+                    // Equal RGB values may share tone work, never glow or grain.
+                    for (int i = 0; i < in.length; i++) {
+                        int x = i % w;
+                        int rgb = x < 97 ? 0xffffff : (x < 490 ? 0x827412 : 0x111111);
+                        in[i] = (i << 24) | rgb;
+                    }
+                }
                 for (int y = 0; y < h; y += 46) {
                     int n = Math.min(46, h-y);
                     int[] out = new int[w*n];
@@ -81,7 +89,7 @@ public final class NativeParity {
         StringBuilder result = new StringBuilder();
         for (byte b : hash.digest()) result.append(String.format("%02x", b & 255));
         System.out.println("Stock colour: " + result);
-        if (!result.toString().equals("32070c86be22393f359557fdf4006d4054a0b16b20f5d6a50a35e66fd7bf9d15")) throw new AssertionError("Stock colour changed");
+        if (!result.toString().equals("2464cc98a4bb3235915038e622ae8db3796e8677f8841eeb1275951c4532e53d")) throw new AssertionError("Stock colour changed");
     }
 
     // Compare both monochrome specializations and the custom tone fallback

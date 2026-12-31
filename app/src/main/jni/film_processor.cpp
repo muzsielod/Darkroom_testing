@@ -115,20 +115,20 @@ static inline int hue_fraction(int difference, uint32_t reciprocal) {
     return difference < 0 ? -magnitude : magnitude;
 }
 
-static inline void hue_response(int *r, int *g, int *b,
+static inline int hue_response(int r, int g, int b,
         const jint *shiftTable, const jint *satTable, const uint32_t *recip) {
-    int max = *r > *g ? (*r > *b ? *r : *b) : (*g > *b ? *g : *b);
-    int min = *r < *g ? (*r < *b ? *r : *b) : (*g < *b ? *g : *b);
+    int max = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    int min = r < g ? (r < b ? r : b) : (g < b ? g : b);
     int delta = max - min;
-    if (delta < 3 || max == 0) return;
+    if (delta < 3) return (r << 16) | (g << 8) | b;
     int hue;
-    if (max == *r) {
-        hue = hue_fraction(*g - *b, recip[delta]);
+    if (max == r) {
+        hue = hue_fraction(g - b, recip[delta]);
         if (hue < 0) hue += 1536;
-    } else if (max == *g) {
-        hue = 512 + hue_fraction(*b - *r, recip[delta]);
+    } else if (max == g) {
+        hue = 512 + hue_fraction(b - r, recip[delta]);
     } else {
-        hue = 1024 + hue_fraction(*r - *g, recip[delta]);
+        hue = 1024 + hue_fraction(r - g, recip[delta]);
     }
     // The three sectors above already return a hue in [0,1535].
     // FilmLook wraps the displacement once when preparing the profile.
@@ -140,16 +140,12 @@ static inline void hue_response(int *r, int *g, int *b,
     int sector = adjustedHue >> 8;
     int part = adjustedHue & 255;
     int rising = (adjustedDelta * ((sector & 1) == 0 ? part : 256 - part) + 128) >> 8;
-    int rr, gg, bb;
-    switch (sector) {
-        case 0: rr = max; gg = low + rising; bb = low; break;
-        case 1: rr = low + rising; gg = max; bb = low; break;
-        case 2: rr = low; gg = max; bb = low + rising; break;
-        case 3: rr = low; gg = low + rising; bb = max; break;
-        case 4: rr = low + rising; gg = low; bb = max; break;
-        default: rr = max; gg = low; bb = low + rising; break;
-    }
-    *r = rr; *g = gg; *b = bb;
+    // In each sector one channel is max, one is low+rising, one is low.
+    // The additions cannot carry across bytes because rising <= adjustedDelta
+    // and low + adjustedDelta == max <= 255.
+    static const int peak[6] = {65536, 256, 256, 1, 1, 65536};
+    static const int ramp[6] = {256, 65536, 1, 256, 65536, 1};
+    return low * 0x010101 + adjustedDelta * peak[sector] + rising * ramp[sector];
 }
 static inline int composite_noise(int fine, int medium) {
     return ((fine * 144 + medium * 48) * 300) >> 16;
@@ -228,6 +224,37 @@ struct FilmStrip {
     const jint *mCellX, *mWeightX, *mWeights, *irScale, *irMatrix;
     int *firstGrid, *secondGrid;
 
+    inline void tone(int &r, int &g, int &b) const {
+        const int rr = lr[r], gg = lg[g], bb = lb[b];
+        const int luma = (77 * rr + 151 * gg + 28 * bb) >> 8;
+        const int sv = sat[luma];
+        r = clamp8(luma + (((rr - luma) * sv) >> 8));
+        g = clamp8(luma + (((gg - luma) * sv) >> 8));
+        b = clamp8(luma + (((bb - luma) * sv) >> 8));
+    }
+
+    // Only the stock colour path has no neighbourhood or extra tone stages.
+    // Store its pointwise result in the destination row before applying
+    // spatial glow and coordinate-dependent grain to every pixel.
+    void colour_row(const jint *src, jint *dst, const uint32_t *recip) const {
+        const int mrg = p[18], mgr = p[20], mbg = p[24];
+        int previous = -1, rgb = 0;
+        for (int x = 0; x < width; ++x) {
+            const int pixel = src[x] & 0xffffff;
+            if (pixel != previous) {
+                previous = pixel;
+                int r = pixel >> 16, g = (pixel >> 8) & 255, b = pixel & 255;
+                const int rg = r - g;
+                b = (256 * b + (g - b) * mbg) >> 8;
+                r = (256 * r - rg * mrg) >> 8;
+                g = (256 * g + rg * mgr) >> 8;
+                tone(r, g, b);
+                rgb = hue_response(r, g, b, hueShift, hueSat, recip);
+            }
+            dst[x] = rgb;
+        }
+    }
+
     enum Mode { General, StockColour, StockMono, StockMonoClean };
 
     template<Mode mode> void render() const {
@@ -299,10 +326,15 @@ struct FilmStrip {
                 y1 = f >> 8; y2 = (y1 + 1 < glowHeight) ? y1 + 1 : glowHeight - 1; wy = f & 255;
             }
 
+            const jint *sourceRow = in + ri * width;
+            if (Colour) {
+                colour_row(sourceRow, out + j * width, recip);
+                sourceRow = out + j * width;
+            }
             int lastLeft = -1, lastRight = -1, uniform = -1;
             int left[3] = {0}, right[3] = {0};
             for (int x = 0; x < width; ++x) {
-                const int pixel = in[ri * width + x];
+                const int pixel = sourceRow[x];
                 int r = (pixel >> 16) & 255, g = (pixel >> 8) & 255, b = pixel & 255;
 
                 if (rh > 0) {
@@ -327,36 +359,23 @@ struct FilmStrip {
                     const int q = spectral_pixel(r, g, b, irG, irR, irB, irScale, irMatrix);
                     r = (q >> 16) & 255; g = (q >> 8) & 255; b = q & 255;
                 }
-                if (Colour) {
-                    // Convex two-channel mixes. Keep original green for blue,
-                    // and preserve the original floor by shifting the whole sum.
-                    const int rg = r - g;
-                    b = (256 * b + (g - b) * mbg) >> 8;
-                    r = (256 * r - rg * mrg) >> 8;
-                    g = (256 * g + rg * mgr) >> 8;
-                } else if (!Mono && p[14]) {
+                if (!standard && p[14]) {
                     const int mr = (r * mrr + g * mrg + b * mrb) >> 8;
                     const int mg = (r * mgr + g * mgg + b * mgb) >> 8;
                     const int mb = (r * mbr + g * mbg + b * mbb) >> 8;
                     r = clamp8(mr); g = clamp8(mg); b = clamp8(mb);
                 }
 
-                int rr, gg, bb;
                 if (bw) {
                     const int luma = monochrome_luma(r, g, b, bwWeightR, bwWeightG, bwWeightB, s2l, l2s);
-                    const int mono = lr[luma];
-                    rr = gg = bb = mono;
-                } else {
-                    rr = lr[r]; gg = lg[g]; bb = lb[b];
-                    const int luma = (77 * rr + 151 * gg + 28 * bb) >> 8;
-                    const int sv = sat[luma];
-                    rr = clamp8(luma + (((rr - luma) * sv) >> 8));
-                    gg = clamp8(luma + (((gg - luma) * sv) >> 8));
-                    bb = clamp8(luma + (((bb - luma) * sv) >> 8));
+                    r = g = b = lr[luma];
+                } else if (!Colour) {
+                    tone(r, g, b);
                 }
-                r = rr; g = gg; b = bb;
-
-                if (hueResponse) hue_response(&r, &g, &b, hueShift, hueSat, recip);
+                if (!Colour && hueResponse) {
+                    const int rgb = hue_response(r, g, b, hueShift, hueSat, recip);
+                    r = rgb >> 16; g = (rgb >> 8) & 255; b = rgb & 255;
+                }
 
                 int lum = (77 * r + 151 * g + 28 * b) >> 8;
                 if (sharpAmt > 0) {
