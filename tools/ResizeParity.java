@@ -25,7 +25,11 @@ public final class ResizeParity {
                 int[] input = new int[w*(bottom-top)], output = new int[ow*rows];
                 for (int i = 0; i < input.length; i++)
                     input[i] = w == 16 ? (i%2 == 0 ? 0xff000000 : 0xffffffff) : rng.nextInt();
-                PixelResampler.resampleRows(input,w,h,top,bottom-top,output,ow,y,rows,oh,plan);
+                long[] timings = new long[PixelResampler.NATIVE_TIMING_COUNT + 1];
+                PixelResampler.resampleRows(input,w,h,top,bottom-top,output,ow,y,rows,oh,plan,timings);
+                boolean area = timings[PixelResampler.NATIVE_TIMING_COUNT] == 1;
+                if ((w == 6000 || h == 6000) && !area) throw new AssertionError("A7 area path skipped");
+                if ((w == 16 || w == 85) && area) throw new AssertionError("Expected general path");
                 if (!"native_cpp_separable".equals(PixelResampler.backendName()))
                     throw new AssertionError(PixelResampler.backendName());
                 byte[] bytes = new byte[4*output.length];

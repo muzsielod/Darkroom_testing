@@ -1,7 +1,7 @@
 /* Darkroom native area resampler.
  * GPL-2.0-or-later; mirrors PixelResampler.resampleRowsJava().
  *
- * Keep double precision and the source-row/source-column accumulation order. Do not enable
+ * Preserve double precision and accumulation order for boundary pixels. Do not enable
  * fast-math or reassociation here: the final 8-bit values must retain Java's Math.round result.
  */
 #include <jni.h>
@@ -195,6 +195,151 @@ static void combine_rows(const ResampleRgb *a, const ResampleRgb *b, const Resam
     }
 }
 
+// AxisMap describes pixel overlaps. With scale S/D in lowest terms, each
+// overlap is an integer multiple of 1/D and the integer weights sum to S.
+struct AreaAxis {
+    const jint *first, *limit;
+    const double *weights, *totals;
+    int stride, source, output;
+    unsigned units, scale;
+    void reduce() {
+        int a = source, b = output;
+        while (b) { int r = a % b; a = b; b = r; }
+        units = source / a;
+        scale = output / a;
+    }
+};
+struct AreaSpan { unsigned start, w0, w1, w2; };
+struct AreaPixel { uint32_t r, g, b; };
+
+static bool area_span(const AreaAxis &axis, int i, AreaSpan &span) {
+    const int first = axis.first[i], end = axis.limit[i];
+    if (first < 0 || end <= first || end > axis.source) return false;
+    const int count = end - first;
+    if (count < 2 || count > 3 || count > axis.stride) return false;
+    unsigned w[3] = {0,0,0};
+    for (int k = 0; k < count; ++k) {
+        double v = axis.weights[i*axis.stride+k] * axis.scale;
+        if (!(v >= 0 && v <= axis.units + 0.000001)) return false;
+        w[k] = (unsigned)(v + 0.5);
+        if (!(v - w[k] >= -2e-8 && v - w[k] <= 2e-8)) return false;
+    }
+    const double error = axis.totals[i]*axis.scale - axis.units;
+    if (!(error >= -2e-8 && error <= 2e-8) || w[0]+w[1]+w[2] != axis.units)
+        return false;
+    span.start = first; span.w0 = w[0]; span.w1 = w[1]; span.w2 = w[2];
+    return true;
+}
+
+// Reproduce the original horizontal-then-vertical rounding at ambiguous
+// pixels, including exact half ties. Never substitute a rounded intermediate.
+static jint reference_pixel(const jint *src, int top, const AreaAxis &x, int i,
+                            const AreaAxis &y, int j) {
+    unsigned result = 0xff000000U;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        double sum = 0;
+        for (int sy = y.first[j]; sy < y.limit[j]; ++sy) {
+            double row = 0;
+            for (int sx = x.first[i]; sx < x.limit[i]; ++sx) {
+                unsigned pixel = src[(sy-top)*x.source+sx];
+                row += ((pixel >> shift) & 255U) * x.weights[i*x.stride+sx-x.first[i]];
+            }
+            sum += row * y.weights[j*y.stride+sy-y.first[j]];
+        }
+        result |= (unsigned)(sum / (x.totals[i]*y.totals[j]) + 0.5) << shift;
+    }
+    return (jint)result;
+}
+
+static void area_horizontal(const jint *src, const AreaSpan *map, AreaPixel *dst, int width) {
+    for (int i = 0; i < width; ++i) {
+        const AreaSpan &s = map[i];
+        const unsigned a = src[s.start], b = src[s.start+1];
+        unsigned r = ((a >> 16)&255)*s.w0 + ((b >> 16)&255)*s.w1;
+        unsigned g = ((a >> 8)&255)*s.w0 + ((b >> 8)&255)*s.w1;
+        unsigned bl = (a&255)*s.w0 + (b&255)*s.w1;
+        if (s.w2) {
+            const unsigned c = src[s.start+2];
+            r += ((c >> 16)&255)*s.w2;
+            g += ((c >> 8)&255)*s.w2;
+            bl += (c&255)*s.w2;
+        }
+        dst[i].r = r; dst[i].g = g; dst[i].b = bl;
+    }
+}
+
+// With 65536 < divisor <= 0xffffff the reciprocal floor(2^48/divisor)
+// fits in 32 bits. The high word of the product is the Q16 quotient,
+// underestimated by less than one Q16 unit before truncation. Test both
+// sides of a rounding boundary using the original doubles. The overlap
+// and total checks bound the scaled numerator error by less than 0.34
+// (2 * 4 * 255 * 8192 * 2e-8 plus double roundoff). Even including the
+// half-unit lost for odd divisors, this is less than one Q16 unit.
+static inline unsigned area_channel(unsigned sum, unsigned divisor, unsigned reciprocal,
+                                    unsigned &ambiguous) {
+    const unsigned biased = sum + divisor/2;
+    const unsigned fixed = (unsigned)(((uint64_t)biased * reciprocal) >> 32);
+    const unsigned fraction = fixed & 65535U;
+    ambiguous |= (fraction - 2U >= 65532U); // [0,1] or [65534,65535]
+    return fixed >> 16;
+}
+
+static bool integer_area(const jint *src, int top, int rows, jint *dst, int outTop,
+                         int outRows, AreaAxis x, AreaAxis y, void *memory, int slots,
+                         jlong *times) {
+    if (x.source > 8192 || y.source > 8192 || x.output >= x.source || y.output >= y.source
+            || x.stride != 3 || y.stride != 3 || slots < 2) return false;
+    x.reduce(); y.reduce();
+    const unsigned divisor = x.units * y.units;
+    // 255*divisor + divisor/2 must fit even for an all-white image.
+    if (divisor <= 65536U || divisor > 0xffffffU) return false;
+    const unsigned reciprocal = (unsigned)((1ULL << 48) / divisor);
+    // Reuse the double ring allocation. Each slot needs 12 instead of 24
+    // bytes per column, and the spare scratch row holds the 16-byte map.
+    AreaSpan *map = (AreaSpan*)memory;
+    AreaPixel *ring = (AreaPixel*)(map + x.output);
+    for (int i = 0; i < x.output; ++i)
+        if (!area_span(x, i, map[i])) return false;
+    int cached[3] = {-1,-1,-1};
+    for (int j = outTop; j < outTop+outRows; ++j) {
+        AreaSpan s;
+        if (!area_span(y, j, s) || y.first[j] < top || y.limit[j] > top+rows) return false;
+        const uint64_t start = times ? resampler_monotonic_ns() : 0;
+        const AreaPixel *lines[3] = {0,0,0};
+        for (int sy = y.first[j]; sy < y.limit[j]; ++sy) {
+            const int slot = sy % slots;
+            AreaPixel *line = ring + slot*x.output;
+            if (cached[slot] != sy) {
+                area_horizontal(src + (sy-top)*x.source, map, line, x.output);
+                cached[slot] = sy;
+            }
+            lines[sy-y.first[j]] = line;
+        }
+        const uint64_t middle = times ? resampler_monotonic_ns() : 0;
+        for (int i = 0; i < x.output; ++i) {
+            const AreaPixel &a = lines[0][i], &b = lines[1][i];
+            unsigned r = a.r*s.w0 + b.r*s.w1, g = a.g*s.w0 + b.g*s.w1;
+            unsigned bl = a.b*s.w0 + b.b*s.w1;
+            if (s.w2) {
+                const AreaPixel &c = lines[2][i];
+                r += c.r*s.w2; g += c.g*s.w2; bl += c.b*s.w2;
+            }
+            unsigned check = 0;
+            r = area_channel(r,divisor,reciprocal,check);
+            g = area_channel(g,divisor,reciprocal,check);
+            bl = area_channel(bl,divisor,reciprocal,check);
+            dst[i] = check ? reference_pixel(src,top,x,i,y,j)
+                           : (jint)(0xff000000U | (r<<16) | (g<<8) | bl);
+        }
+        dst += x.output;
+        if (times) {
+            times[4] += middle-start;
+            times[6] += resampler_monotonic_ns()-middle;
+        }
+    }
+    return true;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass,
         jintArray sourceArray, jint sourceWidth, jint sourceHeight,
@@ -225,7 +370,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
         return;
     }
     const uint64_t nativeStarted = collectTimings ? resampler_monotonic_ns() : 0;
-    jlong timingValues[12] = { 0 };
+    jlong timingValues[13] = { 0 };
 
     const int64_t requiredSource = (int64_t)sourceWidth * sourceRowCount;
     const int64_t requiredOutput = (int64_t)outputWidth * outputRows;
@@ -313,8 +458,14 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
     for (jint i = 0; i < ringRows; ++i) cachedSourceRows[i] = -1;
     int invalidPlan = 0;
 
+    AreaAxis xAxis = {xFirst,xLimit,xWeights,xWeightSums,xStride,sourceWidth,outputWidth,0,0};
+    AreaAxis yAxis = {yFirst,yLimit,yWeights,yWeightSums,yStride,sourceHeight,outputHeight,0,0};
+    const bool exactArea = integer_area(source,sourceTop,sourceRowCount,output,outputTop,
+            outputRows,xAxis,yAxis,horizontal,ringRows,collectTimings ? timingValues : 0);
+    timingValues[12] = exactArea ? 1 : 0;
+    // On unsupported geometry restart the complete strip with the double kernel.
     // Check immutable column geometry once per strip.
-    for (int x = 0; x < outputWidth; ++x) {
+    for (int x = 0; !exactArea && x < outputWidth; ++x) {
         if (xFirst[x] < 0 || xLimit[x] <= xFirst[x] || xLimit[x] > sourceWidth
             || xLimit[x] - xFirst[x] > xStride || !(xWeightSums[x] > 0.0)) {
             invalidPlan = 1;
@@ -324,7 +475,7 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
 
     /* Process output rows in order. A source row's horizontal sum is computed once while
        it remains in the sliding vertical support window, then reused by following rows. */
-    for (jint oy = outputTop; oy < outputTop + outputRows && !invalidPlan; ++oy) {
+    for (jint oy = outputTop; !exactArea && oy < outputTop + outputRows && !invalidPlan; ++oy) {
         const jint sy0 = yFirst[oy];
         const jint sy1 = yLimit[oy];
         const jint yWeightBase = oy * yStride;
@@ -518,6 +669,6 @@ Java_org_darkroom_PixelResampler_nativeResampleSeparableRows(JNIEnv *env, jclass
     }
     if (collectTimings) {
         timingValues[11] = (jlong)(resampler_monotonic_ns() - nativeStarted);
-        env->SetLongArrayRegion(timingArray, 0, 12, timingValues);
+        env->SetLongArrayRegion(timingArray, 0, env->GetArrayLength(timingArray) >= 13 ? 13 : 12, timingValues);
     }
 }

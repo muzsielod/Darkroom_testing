@@ -50,7 +50,8 @@ public class Pipeline {
         Progress startup;
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
-        long nativeValidationMs;
+        long nativeValidationMs, regionMs, pixelCopyMs;
+        int areaStrips, resizeStrips, decodedRows;
         String resamplerBackend = "not_initialized";
         final long[] nativeResampleNs = new long[PixelResampler.NATIVE_TIMING_COUNT];
         int stripRows, reusedRows, seed;
@@ -61,6 +62,9 @@ public class Pipeline {
             return "total_ms=" + totalMs
                 + " decoder_init_ms=" + decoderInitMs
                 + " decode_ms=" + decodeMs
+                + " region_ms=" + regionMs + " pixel_copy_ms=" + pixelCopyMs
+                + " decoded_rows=" + decodedRows + " area_strips=" + areaStrips
+                + " resize_strips=" + resizeStrips
                 + " native_validation_ms=" + nativeValidationMs
                 + " resample_plan_ms=" + resamplePlanMs
                 + " resample_ms=" + resampleMs
@@ -86,7 +90,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=chroma short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=area short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -202,10 +206,14 @@ public class Pipeline {
                     Bitmap strip = null;
                     try {
                         strip = dec.decodeRegion(rect, opts);
+                        timings.regionMs += SystemClock.elapsedRealtime() - decodeStarted;
                         if (strip == null || strip.getWidth() != sourceWidth || strip.getHeight() != rows - reuse) {
                             throw new IOException("Decode failed");
                         }
+                        long copyStarted = SystemClock.elapsedRealtime();
                         strip.getPixels(pixels, reuse * sourceWidth, sourceWidth, 0, 0, sourceWidth, rows - reuse);
+                        timings.pixelCopyMs += SystemClock.elapsedRealtime() - copyStarted;
+                        timings.decodedRows += rows - reuse;
                         if (timings.reuseRows) window.remember(pixels, top, rows);
                     } finally {
                         if (strip != null) strip.recycle();
@@ -271,7 +279,7 @@ public class Pipeline {
             this.plan = new PixelResampler.Plan(source.width(), source.height(), width, height);
             this.timings = timings;
             this.nativeTimings = timings == null
-                ? null : new long[PixelResampler.NATIVE_TIMING_COUNT];
+                ? null : new long[PixelResampler.NATIVE_TIMING_COUNT + 1];
         }
         public int width() { return width; }
         public int height() { return height; }
@@ -298,7 +306,9 @@ public class Pipeline {
                 neededRows, pixels, width, top, rows, height, plan, nativeTimings);
             if (timings != null) {
                 timings.resampleMs += SystemClock.elapsedRealtime() - resampleStarted;
-                for (int i = 0; i < nativeTimings.length; i++) {
+                timings.resizeStrips++;
+                timings.areaStrips += (int) nativeTimings[PixelResampler.NATIVE_TIMING_COUNT];
+                for (int i = 0; i < timings.nativeResampleNs.length; i++) {
                     timings.nativeResampleNs[i] += nativeTimings[i];
                 }
             }
@@ -402,7 +412,7 @@ public class Pipeline {
             preview.recycle();
         }
         checkCancelled(progress);
-        progress.onStage("Chroma halation mask", 6);
+        progress.onStage("Area halation mask", 6);
         look.consumeGlowPreview(pixels, width, height);
     }
 

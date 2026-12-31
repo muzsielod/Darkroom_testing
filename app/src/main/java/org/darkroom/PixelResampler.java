@@ -8,9 +8,9 @@ import java.util.Arrays;
 /**
  * Area resampling helpers used by the strip-based half-pixel-count export path.
  *
- * The native implementation mirrors the Java calculation, including double precision,
- * source traversal order and positive-value Math.round semantics. The Java implementation
- * remains the compatibility fallback.
+ * The separable native path uses exact integer overlap weights when supported and
+ * repeats boundary pixels in the original double precision order. Unsupported plans
+ * retain the double kernel. The Java implementation remains the compatibility fallback.
  */
 final class PixelResampler {
     private static final double HALF_PIXEL_SCALE = 1.0 / Math.sqrt(2.0);
@@ -335,14 +335,35 @@ final class PixelResampler {
             if (!Arrays.equals(separableExpected, actual)) return false;
             if (!withinOneCodeValue(expected, actual)) return false;
         }
-        return true;
+        return validateAreaStrip();
+    }
+
+    // Exercise the large-denominator path with just three input rows.
+    // 257 and 263 are coprime to their respective HALF dimensions.
+    private static boolean validateAreaStrip() {
+        int w = 257, h = 263, ow = halfDimension(w), oh = halfDimension(h);
+        Plan plan = new Plan(w, h, ow, oh);
+        int rows = 2, inputRows = plan.vertical.limit[rows - 1];
+        int[] source = new int[w * inputRows];
+        for (int i = 0; i < source.length; i++) source[i] = 0xff000000 | (i * 0x379b63);
+        int[] result = new int[ow * rows];
+        nativeResampleSeparableRows(source, w, h, 0, inputRows, result, ow, 0, rows, oh,
+            plan.horizontal.first, plan.horizontal.limit, plan.horizontal.weights,
+            plan.horizontal.weightSums, plan.horizontal.stride, plan.vertical.first,
+            plan.vertical.limit, plan.vertical.weights, plan.vertical.weightSums,
+            plan.vertical.stride, null);
+        return Arrays.equals(result, separableAreaReference(source, w, inputRows, plan, rows));
     }
 
     /** Exact reference for the previous full-buffer two-pass separable calculation. */
     private static int[] separableAreaReference(int[] source, int sourceWidth, int sourceHeight,
             Plan plan) {
+        return separableAreaReference(source, sourceWidth, sourceHeight, plan, plan.outputHeight);
+    }
+
+    private static int[] separableAreaReference(int[] source, int sourceWidth, int sourceHeight,
+            Plan plan, int outputHeight) {
         final int outputWidth = plan.outputWidth;
-        final int outputHeight = plan.outputHeight;
         final AxisMap x = plan.horizontal;
         final AxisMap y = plan.vertical;
         final double[] horizontal = new double[sourceHeight * outputWidth * 3];
