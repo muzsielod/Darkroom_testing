@@ -86,7 +86,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=lean short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=color short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -402,7 +402,7 @@ public class Pipeline {
             preview.recycle();
         }
         checkCancelled(progress);
-        progress.onStage("Lean halation mask", 6);
+        progress.onStage("Color halation mask", 6);
         look.consumeGlowPreview(pixels, width, height);
     }
 
