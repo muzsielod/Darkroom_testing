@@ -162,8 +162,50 @@ static inline void fill_lattice(int *row, int width, int y, int seed) {
     }
 }
 
+// Same 2x2 chroma sampling and separable joint bilateral filter as FilmLook.
+static void denoise(const jint *in, int w, int h, int radius, const jint *weights,
+                    jshort *cb, jshort *cr) {
+    const int hw = (w + 1) / 2, hh = (h + 1) / 2, n = hw * hh;
+    jshort *lum = cr + n, *b = lum + n, *r = b + n, *bt = r + n, *rt = bt + n;
+    for (int y = 0; y < hh; ++y) {
+        for (int x = 0; x < hw; ++x) {
+            int sl = 0, sb = 0, sr = 0;
+            for (int q = 0; q < 4; ++q) {
+                int xx = 2*x + (q & 1), yy = 2*y + (q >> 1);
+                unsigned p = in[(yy < h ? yy : h-1)*w + (xx < w ? xx : w-1)];
+                int red = (p >> 16) & 255, green = (p >> 8) & 255, blue = p & 255;
+                sl += (77*red + 151*green + 28*blue) >> 8;
+                sb += ((-43*red - 85*green + 128*blue) >> 8) + 128;
+                sr += ((128*red - 107*green - 21*blue) >> 8) + 128;
+            }
+            int i = y*hw + x;
+            lum[i] = sl >> 2; b[i] = sb >> 2; r[i] = sr >> 2;
+        }
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        jshort *srcB = pass ? bt : b, *srcR = pass ? rt : r;
+        jshort *dstB = pass ? cb : bt, *dstR = pass ? cr : rt;
+        for (int y = 0; y < hh; ++y) {
+            for (int x = 0; x < hw; ++x) {
+                int i = y*hw + x, sw = 0, sb = 0, sr = 0;
+                for (int k = -radius; k <= radius; ++k) {
+                    int pos = (pass ? y : x) + k;
+                    if (pos < 0 || pos >= (pass ? hh : hw)) continue;
+                    int j = i + k*(pass ? hw : 1);
+                    int diff = abs(srcB[i]-srcB[j]) + abs(srcR[i]-srcR[j]);
+                    int wt = ((weights[abs(k)] * weights[5+abs(lum[i]-lum[j])]) >> 8)
+                        * weights[261+diff] >> 8;
+                    sw += wt; sb += wt*srcB[j]; sr += wt*srcR[j];
+                }
+                dstB[i] = (sb + sw/2)/sw;
+                dstR[i] = (sr + sw/2)/sw;
+            }
+        }
+    }
+}
+
 extern "C" JNIEXPORT void JNICALL
-Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
+Java_org_darkroom_FilmLook_nativeProcessStrip(JNIEnv *env, jclass,
         jintArray inputArray, jint width, jint inRows, jint topRows, jint rows,
         jintArray outputArray, jint y0,
         jintArray lutRArray, jintArray lutGArray, jintArray lutBArray,
@@ -171,18 +213,18 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         jintArray hueShiftArray, jintArray hueSatArray,
         jintArray srgbToLinearArray, jintArray linearToSrgbArray,
         jbyteArray screenLinearArray, jbyteArray densityGrainArray,
-        jshortArray cbFilteredArray, jshortArray crFilteredArray,
+        jobject workspace, jintArray filterArray,
         jintArray chromaX0Array, jintArray chromaX1Array, jintArray chromaXWeightArray,
-        jintArray luminanceArray, jintArray glowPixelsArray,
+        jintArray glowPixelsArray,
         jintArray glowX0Array, jintArray glowX1Array, jintArray glowXWeightArray,
         jintArray mediumCellXArray, jintArray mediumWeightXArray, jintArray mediumWeightsArray,
         jintArray coarseCellXArray, jintArray coarseWeightXArray, jintArray coarseWeightsArray,
         jintArray infraredScaleArray, jintArray infraredMatrixArray, jintArray parametersArray) {
 #define GET_INT(name, array) name = (array) ? env->GetIntArrayElements((array), 0) : 0
-#define GET_SHORT(name, array) name = (array) ? env->GetShortArrayElements((array), 0) : 0
     jint *in = 0, *out = 0, *lr = 0, *lg = 0, *lb = 0, *sat = 0, *grainTone = 0;
     jint *hueShift = 0, *hueSat = 0, *s2l = 0, *l2s = 0;
     jbyte *screenLinear = 0, *densityGrain = 0;
+    jint filter[772];
     jshort *cbF = 0, *crF = 0;
     jint *cx0 = 0, *cx1 = 0, *cxw = 0, *lumIn = 0, *glow = 0;
     jint *gx0 = 0, *gx1 = 0, *gxw = 0;
@@ -219,18 +261,20 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         const int glowWidth = p[36], glowHeight = p[37];
 
         GET_INT(in, inputArray); GET_INT(out, outputArray);
-        GET_INT(lr, lutRArray); GET_INT(lg, lutGArray); GET_INT(lb, lutBArray);
-        GET_INT(sat, saturationArray); GET_INT(grainTone, grainToneArray);
-        GET_INT(hueShift, hueShiftArray); GET_INT(hueSat, hueSatArray);
-        GET_INT(s2l, srgbToLinearArray); GET_INT(l2s, linearToSrgbArray);
-        screenLinear = screenLinearArray ? env->GetByteArrayElements(screenLinearArray, 0) : 0;
+        GET_INT(lr, lutRArray);
+        if (!bw) { GET_INT(lg, lutGArray); GET_INT(lb, lutBArray); }
+        if (!bw) GET_INT(sat, saturationArray);
+        if (grainAmt > 0) GET_INT(grainTone, grainToneArray);
+        if (hueResponse) { GET_INT(hueShift, hueShiftArray); GET_INT(hueSat, hueSatArray); }
+        if (bw) { GET_INT(s2l, srgbToLinearArray); GET_INT(l2s, linearToSrgbArray); }
+        if (glowAmt > 0 && glowPixelsArray) screenLinear = screenLinearArray ? env->GetByteArrayElements(screenLinearArray, 0) : 0;
         if (grainAmt > 0) densityGrain = densityGrainArray
             ? env->GetByteArrayElements(densityGrainArray, 0) : 0;
         if (rh > 0) {
-            GET_SHORT(cbF, cbFilteredArray); GET_SHORT(crF, crFilteredArray);
+            env->GetIntArrayRegion(filterArray, 0, 772, filter);
             GET_INT(cx0, chromaX0Array); GET_INT(cx1, chromaX1Array); GET_INT(cxw, chromaXWeightArray);
         }
-        if (sharpAmt > 0) GET_INT(lumIn, luminanceArray);
+
         if (glowAmt > 0 && glowPixelsArray) {
             GET_INT(glow, glowPixelsArray); GET_INT(gx0, glowX0Array);
             GET_INT(gx1, glowX1Array); GET_INT(gxw, glowXWeightArray);
@@ -241,12 +285,12 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         }
         if (spectral) { GET_INT(irScale, infraredScaleArray); GET_INT(irMatrix, infraredMatrixArray); }
 
-        if (env->ExceptionCheck() || !in || !out || !lr || !lg || !lb || !sat || !grainTone
-                || !s2l || !l2s || !screenLinear
+        if (env->ExceptionCheck() || !in || !out || !lr || (!bw && (!lg || !lb || !sat))
+                || (bw && (!s2l || !l2s)) || (grainAmt > 0 && !grainTone)
+                || (glowAmt > 0 && glowPixelsArray && !screenLinear)
                 || (grainAmt > 0 && !densityGrain)
                 || (hueResponse && (!hueShift || !hueSat))
-                || (rh > 0 && (!cbF || !crF || !cx0 || !cx1 || !cxw))
-                || (sharpAmt > 0 && !lumIn)
+                || (rh > 0 && (!cx0 || !cx1 || !cxw))
                 || (glowAmt > 0 && glowPixelsArray && (!glow || !gx0 || !gx1 || !gxw))
                 || (grainAmt > 0 && (!mCellX || !mWeightX || !mWeights || !cCellX || !cWeightX || !cWeights))
                 || (spectral && (!irScale || !irMatrix))) {
@@ -255,19 +299,35 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
         } else {
             const int mediumGrid = grainAmt > 0 ? (width + mediumCell - 1) / mediumCell + 1 : 0;
             const int coarseGrid = grainAmt > 0 ? (width + coarseCell - 1) / coarseCell + 1 : 0;
-            if (grainAmt > 0) {
-                medium0 = (int*)malloc((size_t)mediumGrid * sizeof(int));
-                medium1 = (int*)malloc((size_t)mediumGrid * sizeof(int));
-                coarse0 = (int*)malloc((size_t)coarseGrid * sizeof(int));
-                coarse1 = (int*)malloc((size_t)coarseGrid * sizeof(int));
-                if (!medium0 || !medium1 || !coarse0 || !coarse1) {
-                    jclass c = env->FindClass("java/lang/OutOfMemoryError");
-                    if (c) env->ThrowNew(c, "Native grain lattice allocation failed");
-                    resultOk = 0;
-                }
+            const int chroma = rh > 0 ? ((width+1)/2) * ((inRows+1)/2) : 0;
+            const int grids = 2 * (mediumGrid + coarseGrid);
+            const jlong bytes = 4LL*grids + 14LL*chroma + (sharpAmt > 0 ? 4LL*width*inRows : 0);
+            int *buf = workspace ? (int*)env->GetDirectBufferAddress(workspace) : 0;
+            if (bytes && (!buf || env->GetDirectBufferCapacity(workspace) < bytes)) {
+                throw_oom(env, "Native film workspace unavailable");
+                resultOk = 0;
             }
-
             if (resultOk) {
+                if (grainAmt > 0) {
+                    medium0 = buf; medium1 = medium0 + mediumGrid;
+                    coarse0 = medium1 + mediumGrid; coarse1 = coarse0 + coarseGrid;
+                }
+                if (rh > 0) {
+                    cbF = (jshort*)(buf + grids);
+                    crF = cbF + chroma;
+                    denoise(in, width, inRows, rh, filter, cbF, crF);
+                }
+                if (sharpAmt > 0) {
+                    lumIn = buf + grids;
+                    for (int i = 0; i < width*inRows; ++i) {
+                        unsigned v = in[i];
+                        if (spectral) v = spectral_pixel((v>>16)&255, (v>>8)&255, v&255,
+                            irG, irR, irB, irScale, irMatrix);
+                        int r = (v>>16)&255, g = (v>>8)&255, b = v&255;
+                        lumIn[i] = bw ? monochrome_luma(r,g,b,bwWeightR,bwWeightG,bwWeightB,s2l,l2s)
+                            : (77*r + 151*g + 28*b) >> 8;
+                    }
+                }
                 for (int j = 0; j < rows; ++j) {
                     const int ri = j + topRows, gy = y0 + j;
                     int mediumYWeight = 0, coarseYWeight = 0;
@@ -360,7 +420,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
                         int rr, gg, bb;
                         if (bw) {
                             const int luma = monochrome_luma(r, g, b, bwWeightR, bwWeightG, bwWeightB, s2l, l2s);
-                            const int mono = (lr[luma] + lg[luma] + lb[luma] + 1) / 3;
+                            const int mono = lr[luma];
                             rr = gg = bb = mono;
                         } else {
                             rr = lr[r]; gg = lg[g]; bb = lb[b];
@@ -453,12 +513,7 @@ Java_org_darkroom_FilmLook_nativeProcess(JNIEnv *env, jclass,
     }
 
 cleanup:
-    if (medium0) free(medium0);
-    if (medium1) free(medium1);
-    if (coarse0) free(coarse0);
-    if (coarse1) free(coarse1);
 #define RELEASE_INT(name, array, mode) if (name) env->ReleaseIntArrayElements((array), name, mode)
-#define RELEASE_SHORT(name, array, mode) if (name) env->ReleaseShortArrayElements((array), name, mode)
     RELEASE_INT(in, inputArray, JNI_ABORT); RELEASE_INT(out, outputArray, 0);
     RELEASE_INT(lr, lutRArray, JNI_ABORT); RELEASE_INT(lg, lutGArray, JNI_ABORT); RELEASE_INT(lb, lutBArray, JNI_ABORT);
     RELEASE_INT(sat, saturationArray, JNI_ABORT); RELEASE_INT(grainTone, grainToneArray, JNI_ABORT);
@@ -466,9 +521,8 @@ cleanup:
     RELEASE_INT(s2l, srgbToLinearArray, JNI_ABORT); RELEASE_INT(l2s, linearToSrgbArray, JNI_ABORT);
     if (screenLinear) env->ReleaseByteArrayElements(screenLinearArray, screenLinear, JNI_ABORT);
     if (densityGrain) env->ReleaseByteArrayElements(densityGrainArray, densityGrain, JNI_ABORT);
-    RELEASE_SHORT(cbF, cbFilteredArray, JNI_ABORT); RELEASE_SHORT(crF, crFilteredArray, JNI_ABORT);
     RELEASE_INT(cx0, chromaX0Array, JNI_ABORT); RELEASE_INT(cx1, chromaX1Array, JNI_ABORT); RELEASE_INT(cxw, chromaXWeightArray, JNI_ABORT);
-    RELEASE_INT(lumIn, luminanceArray, JNI_ABORT);
+
     RELEASE_INT(glow, glowPixelsArray, JNI_ABORT); RELEASE_INT(gx0, glowX0Array, JNI_ABORT);
     RELEASE_INT(gx1, glowX1Array, JNI_ABORT); RELEASE_INT(gxw, glowXWeightArray, JNI_ABORT);
     RELEASE_INT(mCellX, mediumCellXArray, JNI_ABORT); RELEASE_INT(mWeightX, mediumWeightXArray, JNI_ABORT);
@@ -478,7 +532,5 @@ cleanup:
     RELEASE_INT(irScale, infraredScaleArray, JNI_ABORT); RELEASE_INT(irMatrix, infraredMatrixArray, JNI_ABORT);
     RELEASE_INT(p, parametersArray, JNI_ABORT);
 #undef RELEASE_INT
-#undef RELEASE_SHORT
 #undef GET_INT
-#undef GET_SHORT
 }

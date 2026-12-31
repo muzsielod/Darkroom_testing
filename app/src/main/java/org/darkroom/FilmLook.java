@@ -30,19 +30,21 @@ public class FilmLook {
         }
     }
 
-    private static native void nativeProcess(
+    private static native void nativeProcessStrip(
             int[] input, int width, int inRows, int topRows, int rows, int[] output, int y0,
             int[] lutR, int[] lutG, int[] lutB, int[] saturation, int[] grainTone,
             int[] hueShift, int[] hueSat, int[] srgbToLinear, int[] linearToSrgb,
             byte[] screenLinearTable, byte[] densityGrainTable,
-            short[] cbFiltered, short[] crFiltered, int[] chromaX0, int[] chromaX1, int[] chromaXWeight,
-            int[] luminance, int[] glowPixels, int[] glowX0, int[] glowX1, int[] glowXWeight,
+            java.nio.ByteBuffer workspace, int[] filter, int[] chromaX0, int[] chromaX1, int[] chromaXWeight,
+            int[] glowPixels, int[] glowX0, int[] glowX1, int[] glowXWeight,
             int[] mediumCellX, int[] mediumWeightX, int[] mediumWeights,
             int[] coarseCellX, int[] coarseWeightX, int[] coarseWeights,
             int[] infraredScale, int[] infraredMatrix, int[] parameters);
 
 
     private final int[] lutR = new int[256], lutG = new int[256], lutB = new int[256];
+    private java.nio.ByteBuffer workspace;
+    private int[] parameters, filter;
     private final boolean bw;
     private final int sat, grainAmt, seed, imgW, imgH, glowAmt, rh;
     private final GrainField grainMedium, grainCoarse;
@@ -147,6 +149,9 @@ public class FilmLook {
         this.halationBloom = (int) Math.round(st.halationBloom * 256.0);
         this.glowAmt = s.halation * 3000 / 100;
         prepareColorTables(st, s);
+        // Use the red table as the shared monochrome curve after all three are complete.
+        if (bw) for (int i = 0; i < 256; i++)
+            lutR[i] = (lutR[i] + lutG[i] + lutB[i] + 1) / 3;
     }
 
     /**
@@ -403,12 +408,14 @@ public class FilmLook {
             Math.round(baseRadius * (0.55f + 0.35f * halationBloom / 256.0f)));
 
         int[] core = mask.clone();
-        blurGaussianApproximation(core, w, h, coreRadius, 2);
+        // The intermediate plane can become the final glow map after the last blur.
+        int[] temp = new int[count];
+        blurGaussianApproximation(core, w, h, coreRadius, 2, temp);
 
-        glow = new int[count];
+        glow = temp;
         int coreWeight = 184; // tight halo / local reflection
         int diffusionWeight = halationBloom * 72 / 256;
-        if (diffusionWeight > 0) blurGaussianApproximation(mask, w, h, diffusionRadius, 3);
+        if (diffusionWeight > 0) blurGaussianApproximation(mask, w, h, diffusionRadius, 3, temp);
         for (int i = 0; i < count; i++) {
             // core/mask remain 8.8 fixed point; keep that precision until after applying
             // the glow strength so faint broad diffusion is not rounded away prematurely.
@@ -421,6 +428,7 @@ public class FilmLook {
             glow[i] = (red << 16) | (green << 8) | blue;
         }
         gw = w; gh = h;
+        parameters = null;
         prepareGlowSampling();
     }
 
@@ -435,8 +443,8 @@ public class FilmLook {
         return Math.max(1, (int) Math.round(Math.max(1, radiusAt800) * Math.max(1, longSide) / 800.0));
     }
 
-    private static void blurGaussianApproximation(int[] pixels, int w, int h, int radius, int passes) {
-        for (int i = 0; i < passes; i++) blur(pixels, w, h, Math.max(1, radius));
+    private static void blurGaussianApproximation(int[] pixels, int w, int h, int radius, int passes, int[] temp) {
+        for (int i = 0; i < passes; i++) blur(pixels, w, h, Math.max(1, radius), temp);
     }
 
     private static int linearToSrgb(int linear) {
@@ -460,8 +468,7 @@ public class FilmLook {
         }
     }
 
-    private static void blur(int[] a, int w, int h, int r) {
-        int[] t = new int[a.length];
+    private static void blur(int[] a, int w, int h, int r, int[] t) {
         for (int y = 0; y < h; y++) { // sliding-window mean over in-bounds samples
             int s = 0, n = 0;
             for (int k = 0; k <= Math.min(r, w - 1); k++) { s += a[y * w + k]; n++; }
@@ -645,10 +652,21 @@ public class FilmLook {
      * Writes 'rows' processed rows into out. y0 = global y of the first output row.
      */
     public void process(int[] in, int w, int inRows, int topRows, int rows, int[] out, int y0) {
-        if (rh > 0) chromaDenoise(in, w, inRows);
-        int[] lumIn = prepareLuminance(in, w, inRows);
         if (nativeAvailable) {
-            int[] parameters = new int[] {
+            if (rh > 0 && filter == null) {
+                filter = new int[5 + 256 + 511];
+                System.arraycopy(spat, 0, filter, 0, 5);
+                System.arraycopy(wl, 0, filter, 5, 256);
+                System.arraycopy(wc, 0, filter, 261, 511);
+            }
+            // Two rows per grain lattice, then either seven short chroma planes or luminance.
+            long bytes = grainAmt > 0 ? 8L * (grainMedium.row0.length + grainCoarse.row0.length) : 0;
+            if (rh > 0) bytes += 14L * ((w + 1) / 2) * ((inRows + 1) / 2);
+            if (sharpAmt > 0) bytes += 4L * w * inRows;
+            if (bytes > Integer.MAX_VALUE) throw new OutOfMemoryError("Film strip too large");
+            if (bytes > 0 && (workspace == null || workspace.capacity() < bytes))
+                workspace = java.nio.ByteBuffer.allocateDirect((int) bytes);
+            if (parameters == null) parameters = new int[] {
                 rh, grainAmt, seed, imgW, imgH, grainColour, glowAmt, glowR, glowG, glowB,
                 highlightTone, shadowTone, sharpAmt, bw ? 1 : 0, mixing ? 1 : 0,
                 spectral ? 1 : 0, hueResponse ? 1 : 0,
@@ -661,11 +679,11 @@ public class FilmLook {
                 gw, gh
             };
             try {
-                nativeProcess(in, w, inRows, topRows, rows, out, y0,
+                nativeProcessStrip(in, w, inRows, topRows, rows, out, y0,
                     lutR, lutG, lutB, satTab, grainTone,
                     hueShiftTable, hueSatTable, SRGB_TO_LINEAR, LINEAR_TO_SRGB,
                     SCREEN_LINEAR_TABLE, DENSITY_GRAIN_TABLE,
-                    cbF, crF, xa, xb, xw, lumIn,
+                    workspace, filter, xa, xb, xw,
                     glow, gx1, gx2, gwx,
                     grainAmt > 0 ? grainMedium.cellX : null,
                     grainAmt > 0 ? grainMedium.weightX : null,
@@ -679,6 +697,8 @@ public class FilmLook {
                 nativeAvailable = false;
             }
         }
+        if (rh > 0) chromaDenoise(in, w, inRows);
+        int[] lumIn = prepareLuminance(in, w, inRows);
         for (int j = 0; j < rows; j++) {
             int ri = j + topRows, gy = y0 + j;
             if (grainAmt > 0) {
@@ -728,7 +748,7 @@ public class FilmLook {
                     // A monochrome stock must remain neutral even if a legacy profile contains
                     // slightly different per-channel gamma/tint values. Average the three tone
                     // LUTs into one shared density curve rather than tinting the grey output.
-                    int mono = (lutR[l] + lutG[l] + lutB[l] + 1) / 3;
+                    int mono = lutR[l];
                     gr = gg = gb = mono;
                 } else {
                     gr = lutR[r]; gg = lutG[g]; gb = lutB[b];

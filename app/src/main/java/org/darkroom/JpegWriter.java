@@ -8,7 +8,7 @@ import java.io.OutputStream;
 
 /**
  * Streaming baseline JPEG encoder (4:2:0). Rows are fed a few at a time, so a full-size
- * image never has to be held in memory. Pure Java.
+ * image never has to be held in memory. Java headers and fallback, with a checked native scan encoder.
  */
 public class JpegWriter {
     private static final int[] ZZ = { 0,1,5,6,14,15,27,28, 2,4,7,13,16,26,29,42, 3,8,12,17,25,30,41,43, 9,11,18,24,31,40,44,53,
@@ -41,6 +41,42 @@ public class JpegWriter {
         0xb5,0xb6,0xb7,0xb8,0xb9,0xba,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xd2,0xd3,0xd4,0xd5,0xd6,0xd7,0xd8,0xd9,0xda,
         0xe2,0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,0xea,0xf2,0xf3,0xf4,0xf5,0xf6,0xf7,0xf8,0xf9,0xfa };
 
+    private static native int encodeBand(int[] pixels, int width, float[] quant,
+        int[] codes, int[] state, byte[] output);
+
+    private static class Native {
+        static final boolean ready = validate();
+        private static boolean validate() {
+            try {
+                System.loadLibrary("darkroom_film");
+                byte[][] results = new byte[2][];
+                int[] rgb = new int[37 * 35];
+                java.util.Random random = new java.util.Random(71263);
+                for (int i = 0; i < rgb.length; i++) rgb[i] = random.nextInt();
+                for (int i = 0; i < 2; i++) {
+                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                    JpegWriter writer = new JpegWriter(bytes, 37, 35, 92, null, null, i == 1);
+                    writer.writeRows(rgb, 0, 37, 13);
+                    writer.writeRows(rgb, 13 * 37, 37, 22);
+                    writer.finish();
+                    if (i == 1 && !writer.nativeEnabled()) return false;
+                    results[i] = bytes.toByteArray();
+                }
+                return java.util.Arrays.equals(results[0], results[1]);
+            } catch (LinkageError unavailable) {
+                return false;
+            } catch (IOException failed) {
+                return false;
+            }
+        }
+    }
+
+    private int[] band, codes, state;
+    private float[] quant;
+    private byte[] encoded;
+
+    boolean nativeEnabled() { return band != null; }
+
     private final OutputStream os;
     private final String comment;
     private final byte[] exif;
@@ -63,14 +99,59 @@ public class JpegWriter {
     }
 
     public JpegWriter(OutputStream os, int w, int h, int quality, String comment, byte[] exif) throws IOException {
+        this(os, w, h, quality, comment, exif, w > 0 && w <= 65535 && Native.ready);
+    }
+
+    JpegWriter(OutputStream os, int w, int h, int quality, String comment, byte[] exif,
+            boolean useNative) throws IOException {
         this.os = os; this.w = w; this.h = h; this.pw = (w + 15) & ~15;
         this.comment = comment;
         this.exif = exif;
-        for (int i = 0; i < 16; i++) { yP[i] = new float[pw]; cbP[i] = new float[pw]; crP[i] = new float[pw]; }
+
         prepareQuantization(quality);
         build(DC_L_BITS, DC_VALS, dcLCode, dcLLen); build(DC_C_BITS, DC_VALS, dcCCode, dcCLen);
         build(AC_L_BITS, AC_L_VALS, acLCode, acLLen); build(AC_C_BITS, AC_C_VALS, acCCode, acCLen);
+        if (useNative) {
+            band = new int[w * 16];
+            encoded = new byte[pw * (quality > 95 ? 48 : 32)];
+            state = new int[5];
+            quant = new float[128];
+            System.arraycopy(fqY, 0, quant, 0, 64);
+            System.arraycopy(fqC, 0, quant, 64, 64);
+            codes = new int[1024];
+            pack(0, dcLCode, dcLLen);
+            pack(256, acLCode, acLLen);
+            pack(512, dcCCode, dcCLen);
+            pack(768, acCCode, acCLen);
+        } else allocatePlanes();
         header();
+    }
+
+    private void pack(int start, int[] code, int[] length) {
+        for (int i = 0; i < 256; i++) codes[start+i] = (code[i] << 8) | length[i];
+    }
+
+    private void allocatePlanes() {
+        for (int i = 0; i < 16; i++) {
+            yP[i] = new float[pw]; cbP[i] = new float[pw]; crP[i] = new float[pw];
+        }
+    }
+
+    private void flushBand() throws IOException {
+        int n = encodeBand(band, w, quant, codes, state, encoded);
+        filled = 0;
+        if (n < 0) {
+            // No bytes or state were committed. Resume Java at this exact MCU boundary.
+            int[] retry = band;
+            band = null;
+            encoded = null;
+            allocatePlanes();
+            writeRows(retry, 0, w, 16);
+            return;
+        }
+        os.write(encoded, 0, n);
+        bitBuf = state[0]; bitCnt = state[1];
+        prevY = state[2]; prevCb = state[3]; prevCr = state[4];
     }
 
     private void prepareQuantization(int quality) {
@@ -138,6 +219,11 @@ public class JpegWriter {
     public void writeRows(int[] px, int off, int stride, int rows) throws IOException {
         for (int r = 0; r < rows; r++) {
             int base = off + r * stride, row = filled;
+            if (band != null) {
+                System.arraycopy(px, base, band, row * w, w);
+                if (++filled == 16) flushBand();
+                continue;
+            }
             float[] y = yP[row], cb = cbP[row], cr = crP[row];
             for (int x = 0; x < w; x++) {
                 int p = px[base + x];
@@ -152,6 +238,11 @@ public class JpegWriter {
     }
 
     public void finish() throws IOException {
+        if (band != null && filled > 0) {
+            for (int r = filled; r < 16; r++)
+                System.arraycopy(band, (filled - 1) * w, band, r * w, w);
+            flushBand();
+        }
         if (filled > 0) {
             for (int r = filled; r < 16; r++) {
                 System.arraycopy(yP[filled - 1], 0, yP[r], 0, pw);

@@ -7,7 +7,7 @@ include $(BUILD_SHARED_LIBRARY)
 
 include $(CLEAR_VARS)
 LOCAL_MODULE := darkroom_film
-LOCAL_SRC_FILES := film_processor.cpp pixel_resampler.cpp
-LOCAL_CPPFLAGS := -O3 -fno-exceptions -fno-rtti
+LOCAL_SRC_FILES := film_processor.cpp pixel_resampler.cpp jpeg_encoder.cpp
+LOCAL_CPPFLAGS := -O3 -ffp-contract=off -fno-fast-math -fno-exceptions -fno-rtti
 LOCAL_ARM_MODE := arm
 include $(BUILD_SHARED_LIBRARY)
