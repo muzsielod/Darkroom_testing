@@ -46,12 +46,18 @@ public final class DevelopWorkerService extends Service {
         int result = WorkerCompletion.OK;
         String error = "";
         try {
+            final boolean jobIsBenchmark = job.getBoolean("cpuTest");
             Pipeline.ProfileProgress progress = new Pipeline.ProfileProgress() {
                 private int lastPercent = -1;
                 private String lastStage = "";
                 public void onStage(String stage, int percent) {
                     if (percent == lastPercent && stage.equals(lastStage)) return;
                     lastPercent = percent; lastStage = stage;
+                    if (percent <= 9 && !jobIsBenchmark) {
+                        Runtime rt = Runtime.getRuntime();
+                        stage += " java_free_kib=" + ((rt.maxMemory() - rt.totalMemory() + rt.freeMemory()) / 1024)
+                            + " native_kib=" + (Debug.getNativeHeapAllocatedSize() / 1024);
+                    }
                     sendProgress(reply, stage, percent);
                 }
                 public boolean isCancelled() { return cancelled; }

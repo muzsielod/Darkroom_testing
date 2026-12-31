@@ -47,6 +47,7 @@ public class Pipeline {
 
     /** Cumulative wall-clock timings, in milliseconds, for one development operation. */
     private static final class ProfileTimings {
+        Progress startup;
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
         long nativeValidationMs;
@@ -153,6 +154,7 @@ public class Pipeline {
         if (scratchDir != null) ensureScratchDirectory(scratchDir);
         checkCancelled(p);
         ProfileTimings timings = new ProfileTimings();
+        timings.startup = p;
         timings.seed = out.getName().hashCode();
         timings.shortPauses = shortPauses;
         timings.reuseRows = reuseRows;
@@ -285,8 +287,12 @@ public class Pipeline {
             sourceBottom = Math.min(source.height(), sourceBottom);
             int neededRows = sourceBottom - sourceTop;
             int neededPixels = source.width() * neededRows;
+            Progress startup = top == 0 && timings != null ? timings.startup : null;
+            if (startup != null) startup.onStage("Source buffer " + neededRows + " rows", 8);
             if (sourceRows.length < neededPixels) sourceRows = new int[neededPixels];
+            if (startup != null) startup.onStage("JPEG region decode", 8);
             source.readRows(sourceTop, neededRows, sourceRows);
+            if (startup != null) startup.onStage("First resize", 8);
             long resampleStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
                 neededRows, pixels, width, top, rows, height, plan, nativeTimings);
@@ -383,6 +389,7 @@ public class Pipeline {
         // Bound the longest edge, not only the width: portrait photos can have a much
         // taller preview, and the halo radius is defined relative to the preview long edge.
         options.inSampleSize = FilmLook.halationPreviewSampleSize(bounds.outWidth, bounds.outHeight);
+        progress.onStage("Halation preview", 6);
         Bitmap preview = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
         if (preview == null) throw new IOException("Could not decode halation preview");
         int width = preview.getWidth(), height = preview.getHeight();
@@ -395,6 +402,7 @@ public class Pipeline {
             preview.recycle();
         }
         checkCancelled(progress);
+        progress.onStage("Halation mask", 6);
         look.setGlow(pixels, width, height);
     }
 
