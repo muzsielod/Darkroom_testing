@@ -120,3 +120,16 @@ A7 HALF with Detail 50 on _DSC0306.JPG (logs 29 and 30), excluding the quiet
 period. Portra 400 completed in 49.000 s, including 3.081 s for the region
 preview and 12.959 s for film. Tri-X 400 completed in 33.502 s, including
 4.586 s for film. Both passed visual review. See bloom.md for test details.
+
+## Hybrid
+
+Verified visually on the original A7 using _DSC0306.JPG, Detail 50. Single
+runs (logs 33 through 36), in seconds excluding the capture quiet period.
+
+| Film | HALF | FULL | FULL film | FULL JPEG encode |
+|---|---:|---:|---:|---:|
+| Portra 400 | 47.193 | 60.724 | 24.760 | 10.159 |
+| Tri-X 400 | 31.483 | 34.887 | 8.290 | 6.817 |
+
+FULL skips resizing and uses the file preview for halation (4.099 s on
+Portra). Both FULL runs used 32-row strips and three cooling pauses.

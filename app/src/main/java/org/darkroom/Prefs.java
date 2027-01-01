@@ -71,7 +71,7 @@ public class Prefs {
     public static void setFullRes(Context c, boolean v) { sp(c).edit().putBoolean("fullres", v).commit(); }
     public static boolean dateImprint(Context c) { return dateImprint(sp(c)); }
     static boolean dateImprint(SharedPreferences p) { return p.getBoolean("dateImprint", false); }
-    public static boolean diagnosticLogging(Context c) { return sp(c).getBoolean("diagnosticLogging", true); }
+    public static boolean diagnosticLogging(Context c) { return sp(c).getBoolean("diagnosticLogging", false); }
     public static void setDiagnosticLogging(Context c, boolean enabled) {
         if (!sp(c).edit().putBoolean("diagnosticLogging", enabled).commit())
             throw new IllegalStateException("Could not save diagnostic logging preference");
