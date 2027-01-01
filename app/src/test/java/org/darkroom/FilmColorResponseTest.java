@@ -90,7 +90,7 @@ public class FilmColorResponseTest {
             assertTrue(stock.id + " should have stock-specific colour response", active);
             count++;
         }
-        assertEquals(18, count);
+        assertEquals(27, count);
     }
 
     @Test public void filmToeLiftsShadowsAndShoulderCompressesHighlights() {
