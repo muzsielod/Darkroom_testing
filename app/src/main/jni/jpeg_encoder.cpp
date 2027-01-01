@@ -66,19 +66,37 @@ struct Encoder {
     }
     int block(float *d, const float *fq, int prev, int table) {
         fdct(d);
+        // A mask per half block marks nonzero AC coefficients in zigzag
+        // order. Only visit marked positions, retaining the original rounding.
+        const float dcValue = d[0] * fq[0];
+        const int dc = (int)(dcValue > 0 ? dcValue + 0.5f : dcValue - 0.5f);
         int zz[64];
-        for (int i = 0; i < 64; ++i) {
+        unsigned usedAC[2] = {0, 0};
+        for (int i = 1; i < 64; ++i) {
             float v = d[i] * fq[i];
-            zz[zigzag[i]] = (int)(v > 0 ? v + 0.5f : v - 0.5f);
+            // Leave all values near the float rounding boundary to the exact path.
+            if (__builtin_fabsf(v) < 0.499f) continue;
+            int value = (int)(v > 0 ? v + 0.5f : v - 0.5f);
+            if (value) {
+                int k = zigzag[i];
+                zz[k] = value;
+                usedAC[k >> 5] |= 0x80000000U >> (k & 31);
+            }
         }
-        int diff = zz[0] - prev;
+        int diff = dc - prev;
         int cat = category(diff);
         symbol(table, cat);
         if (cat) bits(diff < 0 ? diff - 1 : diff, cat);
-        int run = 0;
-        for (int k = 1; k < 64; ++k) {
+        int previous = 0;
+        for (int half = 0; half < 2; ++half) {
+          unsigned pending = usedAC[half];
+          while (pending) {
+            int bit = __builtin_clz(pending);
+            pending ^= 0x80000000U >> bit;
+            int k = half * 32 + bit;
+            int run = k - previous - 1;
+            previous = k;
             int v = zz[k];
-            if (!v) { ++run; continue; }
             while (run > 15) { symbol(table + 1, 240); run -= 16; }
             int c = category(v);
             const unsigned entry = tables[(table + 1) * 256 + (run << 4) + c];
@@ -91,10 +109,10 @@ struct Encoder {
                 bits(entry >> 8, len);
                 bits(amplitude, c);
             }
-            run = 0;
+          }
         }
-        if (run) symbol(table + 1, 0);
-        return zz[0];
+        if (previous != 63) symbol(table + 1, 0);
+        return dc;
     }
 };
 

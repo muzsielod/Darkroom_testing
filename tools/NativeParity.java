@@ -46,6 +46,26 @@ public final class NativeParity {
                 throw new AssertionError("Gray MCU mismatch q="+q);
             count++;
         }
+        // Exercise empty AC masks, long zero runs and high-frequency terms
+        // in both halves of the zigzag, including the last coefficient.
+        for (int q : new int[]{1,50,92,100}) {
+            int w = 6000, h = 17;
+            int[] rgb = new int[(w+5)*h];
+            for (int y=0; y<h; y++) for (int x=0; x<w; x++) {
+                int v;
+                switch ((x/16)%5) {
+                    case 0: v = 128; break;
+                    case 1: v = (x&7)*30; break;
+                    case 2: v = (y&7)*30; break;
+                    case 3: v = ((x^y)&1)*255; break;
+                    default: v = (x+y)&255;
+                }
+                rgb[3+y*(w+5)+x] = 0xff000000 | (v<<16) | (v<<8) | (x<3000?v:255-v);
+            }
+            if (!Arrays.equals(encode(w,h,q,false,rgb), encode(w,h,q,true,rgb)))
+                throw new AssertionError("Sparse AC mismatch q="+q);
+            count++;
+        }
         System.out.println("Byte-identical JPEGs: " + count);
     }
 

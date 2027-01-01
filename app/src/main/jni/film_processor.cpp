@@ -110,7 +110,8 @@ static inline int hue_fraction(int difference, uint32_t reciprocal) {
 }
 
 static inline int hue_response(int r, int g, int b,
-        const jint *shiftTable, const jint *satTable, const uint32_t *recip) {
+        const jint *shiftTable, const jint *satTable, const uint32_t *recip,
+        const uint32_t *plan = 0) {
     int max = r > g ? (r > b ? r : b) : (g > b ? g : b);
     int min = r < g ? (r < b ? r : b) : (g < b ? g : b);
     int delta = max - min;
@@ -126,14 +127,23 @@ static inline int hue_response(int r, int g, int b,
     }
     // The three sectors above already return a hue in [0,1535].
     // FilmLook wraps the displacement once when preparing the profile.
-    const int adjustedHue = hue + shiftTable[hue];
-    int adjustedDelta = (delta * satTable[hue] + 128) >> 8;
+    int sat, sector, rampWeight;
+    if (plan) {
+        const unsigned entry = plan[hue];
+        sat = entry >> 12;
+        sector = (entry >> 9) & 7;
+        rampWeight = entry & 511;
+    } else {
+        const int adjusted = hue + shiftTable[hue];
+        sat = satTable[hue];
+        sector = adjusted >> 8;
+        rampWeight = (sector & 1) ? 256 - (adjusted & 255) : adjusted & 255;
+    }
+    int adjustedDelta = (delta * sat + 128) >> 8;
     if (adjustedDelta < 0) adjustedDelta = 0;
     if (adjustedDelta > max) adjustedDelta = max;
     int low = max - adjustedDelta;
-    int sector = adjustedHue >> 8;
-    int part = adjustedHue & 255;
-    int rising = (adjustedDelta * ((sector & 1) == 0 ? part : 256 - part) + 128) >> 8;
+    int rising = (adjustedDelta * rampWeight + 128) >> 8;
     // In each sector one channel is max, one is low+rising, one is low.
     // The additions cannot carry across bytes because rising <= adjustedDelta
     // and low + adjustedDelta == max <= 255.
@@ -225,7 +235,7 @@ struct FilmStrip {
     // Only the stock colour path has no neighbourhood or extra tone stages.
     // Store its pointwise result in the destination row before applying
     // spatial glow and coordinate-dependent grain to every pixel.
-    template<bool Cache> int colour_row(const jint *src, jint *dst, const uint32_t *recip, int *keys, int *values) const {
+    template<bool Cache> int colour_row(const jint *src, jint *dst, const uint32_t *recip, int *keys, int *values, const uint32_t *plan) const {
         const int mrg = p[18], mgr = p[20], mbg = p[24];
         int previous = -1, rgb = 0, hits = 0;
         for (int x = 0; x < width; ++x) {
@@ -246,7 +256,7 @@ struct FilmStrip {
                 r = (256 * r - rg * mrg) >> 8;
                 g = (256 * g + rg * mgr) >> 8;
                 tone(r, g, b);
-                rgb = hue_response(r, g, b, hueShift, hueSat, recip);
+                rgb = hue_response(r, g, b, hueShift, hueSat, recip, plan);
                 if (Cache) {
                     keys[slot] = pixel;
                     values[slot] = rgb;
@@ -282,6 +292,21 @@ struct FilmStrip {
         int scales[256];
         if (withGrain)
             for (int i = 0; i < 256; ++i) scales[i] = grainAmt * grainTone[i];
+        // Pack saturation, sector and the folded ramp into one exact lookup.
+        // Fall back for custom curves outside the unsigned 20-bit range.
+        uint32_t packed[1536];
+        const uint32_t *plan = 0;
+        if (Colour) {
+            plan = packed;
+            for (int h = 0; h < 1536; ++h) {
+                unsigned satValue = (unsigned)hueSat[h];
+                if (satValue > 0xfffffU) { plan = 0; break; }
+                unsigned adjusted = h + hueShift[h];
+                unsigned sector = adjusted >> 8, part = adjusted & 255;
+                packed[h] = (satValue << 12) | (sector << 9)
+                    | ((sector & 1) ? 256 - part : part);
+            }
+        }
         int keys[256], values[256];
         bool blackIdentity = true, cacheColour = true;
         if (Colour) {
@@ -349,10 +374,10 @@ struct FilmStrip {
                 // Sample two rows per strip. Avoid probing for the rest of a
                 // high-entropy strip if fewer than one in eight pixels hit.
                 if (cacheColour) {
-                    int hits = colour_row<true>(sourceRow, out + j * width, recip, keys, values);
+                    int hits = colour_row<true>(sourceRow, out + j * width, recip, keys, values, plan);
                     if (j == 1 && hits * 8 < width) cacheColour = false;
                 } else {
-                    colour_row<false>(sourceRow, out + j * width, recip, keys, values);
+                    colour_row<false>(sourceRow, out + j * width, recip, keys, values, plan);
                 }
                 sourceRow = out + j * width;
             }
