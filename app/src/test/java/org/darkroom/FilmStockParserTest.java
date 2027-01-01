@@ -27,7 +27,7 @@ public class FilmStockParserTest {
                 in.close();
             }
         }
-        assertEquals(30, count);
+        assertEquals(33, count);
     }
 
     @Test public void everyBuiltInDevelopsColorInputWithoutCameraLink() throws Exception {
@@ -57,7 +57,7 @@ public class FilmStockParserTest {
             if (!stock.bw) assertTrue(stock.id, colored);
             count++;
         }
-        assertEquals(30, count);
+        assertEquals(33, count);
     }
 
     @Test public void portraitAndMotionPictureProfilesUseRevisedDefaults() throws Exception {
