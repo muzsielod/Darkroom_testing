@@ -100,3 +100,16 @@ AlignedRowReader.java to check row boundaries and fallback signals on a host JVM
 
 One run each, excluding the capture quiet period. Both images passed visual review.
 The first-strip check does not establish full-image pixel identity.
+
+## Focus colour, glow and JPEG encoding
+
+Focus (3575e9c) on the A7, same _DSC0306.JPG and settings as Stream. Both
+outputs passed visual review. Each measurement excludes the initial quiet period.
+
+| Film | HALF elapsed | Film | Halation | JPEG encode |
+|---|---:|---:|---:|---:|
+| Portra 400 | 50.458 s | 13.820 s | 6.120 s | 5.073 s |
+| Tri-X 400 | 34.065 s | 5.110 s | disabled | 3.383 s |
+
+Portra preview took 4.044 s and mask generation 2.049 s. Decoder initialization
+took 3.612 s and 3.584 s respectively. Single runs cannot establish small gains.
