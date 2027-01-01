@@ -38,12 +38,13 @@ public class FilmLook {
             java.nio.ByteBuffer workspace, int[] filter, int[] chromaX0, int[] chromaX1, int[] chromaXWeight,
             int[] glowPixels, int[] glowX0, int[] glowX1, int[] glowXWeight,
             int[] mediumCellX, int[] mediumWeightX, int[] mediumWeights,
-            int[] infraredScale, int[] infraredMatrix, int[] parameters);
+            int[] infraredScale, int[] infraredMatrix, int[] parameters, long[] profile);
 
 
     private final int[] lutR = new int[256], lutG = new int[256], lutB = new int[256];
     private java.nio.ByteBuffer workspace;
     private int[] parameters, filter;
+    final long[] colourNs = new long[4];
     private final boolean bw;
     private final int sat, grainAmt, seed, imgW, imgH, glowAmt, rh;
     private final GrainField grainMedium;
@@ -709,7 +710,7 @@ public class FilmLook {
                     grainAmt > 0 ? grainMedium.cellX : null,
                     grainAmt > 0 ? grainMedium.weightX : null,
                     grainAmt > 0 ? grainMedium.weights : null,
-                    irScale, irM, parameters);
+                    irScale, irM, parameters, colourNs);
                 return;
             } catch (UnsatisfiedLinkError unavailable) {
                 nativeAvailable = false;

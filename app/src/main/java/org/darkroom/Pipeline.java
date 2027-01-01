@@ -50,7 +50,11 @@ public class Pipeline {
         Progress startup;
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
-        long previewMs, maskMs;
+        long previewMs, maskMs, previewExtraMs;
+        int previewDiff = -1;
+        String previewCheck = "off";
+        SequentialScan scan;
+        long[] colourNs = new long[4];
         long nativeValidationMs, regionMs, pixelCopyMs;
         String streamCheck = "off";
         int streamBlocks;
@@ -85,6 +89,11 @@ public class Pipeline {
                 + " native_scratch_free_us=" + (nativeResampleNs[10] / 1000L)
                 + " native_total_us=" + (nativeResampleNs[11] / 1000L)
                 + " preview_ms=" + previewMs + " mask_ms=" + maskMs
+                + " preview_check=" + previewCheck + " preview_diff=" + previewDiff
+                + " preview_extra_ms=" + previewExtraMs
+                + " colour_us=" + colourNs[0]/1000 + " glow_blend_us=" + colourNs[1]/1000
+                + " grain_pack_us=" + colourNs[2]/1000 + " colour_rows=" + colourNs[3]
+                + (scan == null ? " scan=off" : scan.summary())
                 + " halation_ms=" + halationMs
                 + " setup_ms=" + setupMs
                 + " film_ms=" + filmMs
@@ -95,7 +104,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=focus short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=scan short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -265,12 +274,14 @@ public class Pipeline {
                         }
                     };
                     resized.reader = reader;
+                    timings.scan = new SequentialScan(src.getAbsolutePath());
                 }
                 output = resized;
             }
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
-                processingPauses(fullRes), output, timings, sourceWidth, sourceHeight);
+                processingPauses(fullRes), output, timings, sourceWidth, sourceHeight, dec);
         } finally {
+            if (timings.scan != null) timings.scan.release();
             if (reader != null) reader.close();
             dec.recycle();
         }
@@ -345,6 +356,10 @@ public class Pipeline {
                     if (!verify) source.readRows(sourceTop, neededRows, sourceRows);
                 }
             }
+            if (timings != null && timings.scan != null) {
+                if (startup != null) startup.onStage("Comparing JPEG scan", 8);
+                timings.scan.check(sourceRows, sourceTop, neededRows);
+            }
             if (startup != null) startup.onStage("First resize", 8);
             long resampleStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
@@ -362,7 +377,8 @@ public class Pipeline {
 
     private static void developRows(Context context, File glowFile, File out,
             File scratchDir, FilmStock st, DevelopSettings s, Progress p, int seed, boolean dateImprint,
-            int pauseCount, PixelSource source, ProfileTimings timings, int sourceWidth, int sourceHeight)
+            int pauseCount, PixelSource source, ProfileTimings timings, int sourceWidth, int sourceHeight,
+            BitmapRegionDecoder decoder)
             throws IOException, InterruptedException {
         boolean directOutput = scratchDir == null;
         File tmp = out;
@@ -385,7 +401,7 @@ public class Pipeline {
             timings.setupMs += SystemClock.elapsedRealtime() - setupStarted;
             if (look.wantsGlow()) {
                 long halationStarted = SystemClock.elapsedRealtime();
-                prepareHalation(glowFile, look, p, sourceWidth, sourceHeight, timings);
+                prepareHalation(glowFile, look, p, sourceWidth, sourceHeight, timings, decoder);
                 timings.halationMs += SystemClock.elapsedRealtime() - halationStarted;
             }
             checkCancelled(p);
@@ -399,6 +415,7 @@ public class Pipeline {
             timings.setupMs += SystemClock.elapsedRealtime() - writerSetupStarted;
             writeDevelopedRows(source, look, imprint, jw, p, pauseCount, timings);
 
+            timings.colourNs = look.colourNs;
             p.onStage("Saving", 97);
             checkCancelled(p);
             long jpegFinishStarted = SystemClock.elapsedRealtime();
@@ -434,7 +451,7 @@ public class Pipeline {
     }
 
     private static void prepareHalation(File source, FilmLook look, Progress progress,
-            int sourceWidth, int sourceHeight, ProfileTimings timings)
+            int sourceWidth, int sourceHeight, ProfileTimings timings, BitmapRegionDecoder decoder)
             throws IOException, InterruptedException {
         checkCancelled(progress);
         progress.onStage("Halation", 6);
@@ -457,11 +474,50 @@ public class Pipeline {
             preview.recycle();
         }
         checkCancelled(progress);
-        progress.onStage("Focus halation mask", 6);
         timings.previewMs = SystemClock.elapsedRealtime() - started;
+        if (timings.scan != null && width == 750 && height == 500 && options.inSampleSize == 8) {
+            progress.onStage("Comparing sampled JPEG regions", 6);
+            long compareStart = SystemClock.elapsedRealtime();
+            comparePreview(decoder, pixels, timings, progress);
+            timings.previewExtraMs = SystemClock.elapsedRealtime() - compareStart;
+        }
+        progress.onStage("Scan halation mask", 6);
         started = SystemClock.elapsedRealtime();
         look.consumeGlowPreview(pixels, width, height);
         timings.maskMs = SystemClock.elapsedRealtime() - started;
+    }
+
+    // Compare every preview pixel while retaining only one sampled band.
+    // Always use the original preview for the actual glow calculation.
+    private static void comparePreview(BitmapRegionDecoder decoder, int[] reference,
+            ProfileTimings timings, Progress progress) throws InterruptedException {
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = 8;
+            int[] band = new int[750 * 8];
+            int diff = 0;
+            for (int y = 0; y < 500; y += 8) {
+                checkCancelled(progress);
+                int rows = Math.min(8, 500 - y);
+                Bitmap block = decoder.decodeRegion(new Rect(0, y * 8, 6000, (y + rows) * 8), opts);
+                if (block == null) { timings.previewCheck = "empty"; return; }
+                try {
+                    if (block.getWidth() != 750 || block.getHeight() != rows) {
+                        timings.previewCheck = "size";
+                        return;
+                    }
+                    block.getPixels(band, 0, 750, 0, 0, 750, rows);
+                } finally {
+                    block.recycle();
+                }
+                for (int i = 0; i < rows * 750; ++i)
+                    if (band[i] != reference[y * 750 + i]) ++diff;
+            }
+            timings.previewDiff = diff;
+            timings.previewCheck = diff == 0 ? "matched" : "different";
+        } catch (RuntimeException | OutOfMemoryError unavailable) {
+            timings.previewCheck = "failed";
+        }
     }
 
     private static void writeDevelopedRows(PixelSource source, FilmLook look, DateImprint imprint,

@@ -5,6 +5,13 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <time.h>
+
+static jlong film_ns() {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t)) return 0;
+    return (jlong)t.tv_sec * 1000000000 + t.tv_nsec;
+}
 
 static inline int clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 static void throw_oom(JNIEnv *env, const char *message) {
@@ -268,9 +275,45 @@ struct FilmStrip {
         return hits;
     }
 
+    template<bool Colour> inline void apply_glow(int &r, int &g, int &b, int x,
+            int y1, int y2, int wy, int &lastLeft, int &lastRight, int &uniform,
+            int *left, int *right, bool blackIdentity) const {
+        const int glowWidth = p[34];
+        const int x0 = gx0[x], x1 = gx1[x], wx = gxw[x];
+        // Consecutive output pixels usually share a preview cell.
+        // Cache both vertical edges in Q8, without rounding between axes.
+        if (x0 != lastLeft || x1 != lastRight) {
+            lastLeft = x0; lastRight = x1;
+            const int a = glow[y1 * glowWidth + x0], b0 = glow[y1 * glowWidth + x1];
+            const int c = glow[y2 * glowWidth + x0], d = glow[y2 * glowWidth + x1];
+            // Equal corners interpolate to the same byte at any weight.
+            // Retain the screen lookup even when the glow is black.
+            if (Colour) uniform = (a == b0 && a == c && a == d) ? (a & 0xffffff) : -1;
+            if (!Colour || uniform < 0) for (int k = 0; k < 3; ++k) {
+                int shift = k * 8;
+                left[k] = ((a >> shift) & 255) * (256 - wy) + ((c >> shift) & 255) * wy;
+                right[k] = ((b0 >> shift) & 255) * (256 - wy) + ((d >> shift) & 255) * wy;
+            }
+        }
+        if (Colour && uniform == 0 && blackIdentity) {
+            // The actual profile table proves zero light is an identity.
+        } else if (Colour && uniform >= 0) {
+            r = (uint8_t)screenLinear[(r << 8) | (uniform >> 16)];
+            g = (uint8_t)screenLinear[(g << 8) | ((uniform >> 8) & 255)];
+            b = (uint8_t)screenLinear[(b << 8) | (uniform & 255)];
+        } else {
+            const int hr0 = (left[2] * (256 - wx) + right[2] * wx) >> 16;
+            const int hg0 = (left[1] * (256 - wx) + right[1] * wx) >> 16;
+            const int hb0 = (left[0] * (256 - wx) + right[0] * wx) >> 16;
+            r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
+            g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
+            b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
+        }
+    }
+
     enum Mode { General, StockColour, StockMono, StockMonoClean };
 
-    template<Mode mode> void render() const {
+    template<Mode mode> void render(jlong *profile = 0) const {
         const bool Colour = mode == StockColour;
         const bool Mono = mode == StockMono || mode == StockMonoClean;
         const bool standard = Mono || Colour;
@@ -348,6 +391,7 @@ struct FilmStrip {
             }
 
             const jint *sourceRow = in + ri * width;
+            jlong start = Colour ? film_ns() : 0;
             if (Colour) {
                 // Sample two rows per strip. Avoid probing for the rest of a
                 // high-entropy strip if fewer than one in eight pixels hit.
@@ -358,9 +402,24 @@ struct FilmStrip {
                     colour_row<false>(sourceRow, out + j * width, recip, keys, values);
                 }
                 sourceRow = out + j * width;
+                jlong now = film_ns();
+                profile[0] += now - start;
+                start = now;
             }
             int lastLeft = -1, lastRight = -1, uniform = -1;
             int left[3] = {0}, right[3] = {0};
+            // Time the stock glow pass independently, in the existing output row.
+            if (Colour) {
+                for (int x = 0; x < width; ++x) {
+                    const int rgb = sourceRow[x];
+                    int r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
+                    apply_glow<true>(r,g,b,x,y1,y2,wy,lastLeft,lastRight,uniform,left,right,blackIdentity);
+                    out[j * width + x] = (r << 16) | (g << 8) | b;
+                }
+                jlong now = film_ns();
+                profile[1] += now - start;
+                start = now;
+            }
             for (int x = 0; x < width; ++x) {
                 const int pixel = sourceRow[x];
                 int r = (pixel >> 16) & 255, g = (pixel >> 8) & 255, b = pixel & 255;
@@ -426,38 +485,8 @@ struct FilmStrip {
                     r = clamp8(r + delta); g = clamp8(g + delta); b = clamp8(b + delta);
                 }
 
-                if (Colour || (!Mono && glow)) {
-                    const int x0 = gx0[x], x1 = gx1[x], wx = gxw[x];
-                    // Consecutive output pixels usually share a preview cell.
-                    // Cache both vertical edges in Q8, without rounding between axes.
-                    if (x0 != lastLeft || x1 != lastRight) {
-                        lastLeft = x0; lastRight = x1;
-                        const int a = glow[y1 * glowWidth + x0], b0 = glow[y1 * glowWidth + x1];
-                        const int c = glow[y2 * glowWidth + x0], d = glow[y2 * glowWidth + x1];
-                        // Equal corners interpolate to the same byte at any weight.
-                        // Retain the screen lookup even when the glow is black.
-                        if (Colour) uniform = (a == b0 && a == c && a == d) ? (a & 0xffffff) : -1;
-                        if (!Colour || uniform < 0) for (int k = 0; k < 3; ++k) {
-                            int shift = k * 8;
-                            left[k] = ((a >> shift) & 255) * (256 - wy) + ((c >> shift) & 255) * wy;
-                            right[k] = ((b0 >> shift) & 255) * (256 - wy) + ((d >> shift) & 255) * wy;
-                        }
-                    }
-                    if (Colour && uniform == 0 && blackIdentity) {
-                        // The actual profile table proves zero light is an identity.
-                    } else if (Colour && uniform >= 0) {
-                        r = (uint8_t)screenLinear[(r << 8) | (uniform >> 16)];
-                        g = (uint8_t)screenLinear[(g << 8) | ((uniform >> 8) & 255)];
-                        b = (uint8_t)screenLinear[(b << 8) | (uniform & 255)];
-                    } else {
-                        const int hr0 = (left[2] * (256 - wx) + right[2] * wx) >> 16;
-                        const int hg0 = (left[1] * (256 - wx) + right[1] * wx) >> 16;
-                        const int hb0 = (left[0] * (256 - wx) + right[0] * wx) >> 16;
-                        r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
-                        g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
-                        b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
-                    }
-                }
+                if (!Colour && !Mono && glow)
+                    apply_glow<false>(r,g,b,x,y1,y2,wy,lastLeft,lastRight,uniform,left,right,false);
 
                 const bool neutral = Mono || (bw && !glow && !hueResponse);
                 if (withGrain) {
@@ -500,6 +529,10 @@ struct FilmStrip {
                     | (uint32_t)clamp8(b));
                 if (withGrain) noiseXTerm += NOISE_X_STEP;
             }
+            if (Colour) {
+                profile[2] += film_ns() - start;
+                ++profile[3];
+            }
         }
     }
 };
@@ -518,7 +551,7 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
         jintArray glowPixelsArray,
         jintArray glowX0Array, jintArray glowX1Array, jintArray glowXWeightArray,
         jintArray mediumCellXArray, jintArray mediumWeightXArray, jintArray mediumWeightsArray,
-        jintArray infraredScaleArray, jintArray infraredMatrixArray, jintArray parametersArray) {
+        jintArray infraredScaleArray, jintArray infraredMatrixArray, jintArray parametersArray, jlongArray profileArray) {
 #define GET_INT(name, array) name = (array) ? env->GetIntArrayElements((array), 0) : 0
     jint *in = 0, *out = 0, *lr = 0, *lg = 0, *lb = 0, *sat = 0, *grainTone = 0;
     jint *hueShift = 0, *hueSat = 0, *s2l = 0, *l2s = 0;
@@ -632,7 +665,14 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
                         && grainAmt > 0 && grainColour > 0
                         && mrb == 0 && mgb == 0 && mbr == 0
                         && (unsigned)mrg <= 256 && (unsigned)mgr <= 256 && (unsigned)mbg <= 256)
-                    strip.render<FilmStrip::StockColour>();
+                {
+                    jlong times[4] = {0,0,0,0};
+                    env->GetLongArrayRegion(profileArray, 0, 4, times);
+                    if (!env->ExceptionCheck()) {
+                        strip.render<FilmStrip::StockColour>(times);
+                        env->SetLongArrayRegion(profileArray, 0, 4, times);
+                    }
+                }
                 else if (bw && !spectral && !mixing && !hueResponse && !glow
                         && rh == 0 && sharpAmt == 0 && shadowTone == 50 && highlightTone == 50) {
                     // Preserve custom B&W weights, tone curves and the exact noise seed.
