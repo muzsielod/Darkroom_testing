@@ -7,6 +7,12 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: libjpeg-turbo/libjpeg-turbo
+          ref: af9c1c268520a29adf98cad5138dafe612b3d318
+          path: jpeg-source
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: android-actions/setup-android@v3
@@ -17,6 +23,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libncurses5
           sdkmanager "ndk;16.1.4479499"
+          export JPEG_ROOT="$PWD/jpeg-source"
+          for abi in armeabi armeabi-v7a; do
+            cmake -S "$JPEG_ROOT" -B "$JPEG_ROOT/build-$abi" \
+              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/16.1.4479499/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-14 -DANDROID_STL=none \
+              -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+              -DENABLE_SHARED=OFF -DWITH_SIMD=OFF -DWITH_TOOLS=OFF -DWITH_TURBOJPEG=OFF
+            cmake --build "$JPEG_ROOT/build-$abi" --target jpeg-static -j2
+          done
+          mkdir -p app/src/main/assets/licenses/jpeg
+          cp "$JPEG_ROOT"/{LICENSE.md,README.ijg} app/src/main/assets/licenses/jpeg/
           "$ANDROID_HOME/ndk/16.1.4479499/ndk-build" NDK_PROJECT_PATH="$PWD" APP_BUILD_SCRIPT="$PWD/app/src/main/jni/Android.mk" NDK_APPLICATION_MK="$PWD/app/src/main/jni/Application.mk" NDK_LIBS_OUT="$PWD/app/src/main/jniLibs" NDK_OUT="$RUNNER_TEMP/darkroom-ndk"
       - uses: gradle/actions/setup-gradle@v3
         with: { gradle-version: '7.5.1' }
