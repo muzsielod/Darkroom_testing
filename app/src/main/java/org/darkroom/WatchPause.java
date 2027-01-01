@@ -5,6 +5,7 @@ package org.darkroom;
 final class WatchPause {
     private boolean paused;
     private boolean attempting;
+    private boolean draining;
     private long generation;
 
     synchronized void pause() {
@@ -12,6 +13,13 @@ final class WatchPause {
             paused = true;
             generation++;
         }
+    }
+
+    synchronized boolean pauseIfIdle() {
+        draining = true;
+        if (attempting) return false;
+        pause();
+        return true;
     }
 
     synchronized void resume() {
@@ -23,7 +31,7 @@ final class WatchPause {
     synchronized boolean isQuiescent() { return !attempting; }
 
     synchronized long awaitReady() throws InterruptedException {
-        while (paused) wait();
+        while (paused || draining) wait();
         return generation;
     }
 
@@ -32,7 +40,7 @@ final class WatchPause {
     }
 
     synchronized boolean startAttempt(long token) {
-        if (interrupted(token)) return false;
+        if (draining || interrupted(token)) return false;
         attempting = true;
         return true;
     }

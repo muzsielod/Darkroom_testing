@@ -83,7 +83,7 @@ public class DevelopQueue extends Thread {
 
     private void waitBetweenPhotos() throws InterruptedException {
         int delay = Prefs.batchDelayMs();
-        for (int elapsed = 0; elapsed < delay && !cancelled; elapsed += 100) {
+        for (int elapsed = 0; elapsed < delay && !cancelled && !pausing; elapsed += 100) {
             Thread.sleep(100);
         }
     }
@@ -94,6 +94,10 @@ public class DevelopQueue extends Thread {
         this.files = files; this.scratchDir = scratchDir;
         this.stock = stock; this.settings = settings; this.listener = l;
     }
+
+    private volatile boolean pausing;
+    void pauseAfterPhoto() { pausing = true; }
+    boolean isPausing() { return pausing; }
 
     public void cancel() { cancelled = true; }
 
@@ -139,7 +143,8 @@ public class DevelopQueue extends Thread {
             monitor.start();
             trace("FINE_TRACE waiting for capture quiet period");
             final ManualCaptureMonitor capture = monitor;
-            for (int i = 0; i < n && !cancelled; i++) {
+            int i = 0;
+            batch: for (; i < n && !cancelled; i++) {
                 if (i > 0) {
                     waitBetweenPhotos();
                     if (cancelled) break;
@@ -149,9 +154,10 @@ public class DevelopQueue extends Thread {
                 try {
                     while (!cancelled) {
                         long remaining;
-                        while (!cancelled && (remaining = capture.remaining()) > 0) {
+                        while (!cancelled && !pausing && (remaining = capture.remaining()) > 0) {
                             Thread.sleep(Math.min(remaining, 1000));
                         }
+                        if (pausing) break batch;
                         if (cancelled) throw new InterruptedException("Cancelled");
                         final long generation = capture.readyGeneration();
                         if (generation < 0) continue;
@@ -209,6 +215,11 @@ public class DevelopQueue extends Thread {
                     }
                 }
             }
+            if (pausing && i < n) {
+                PendingPhotos journal = new PendingPhotos(context);
+                try { journal.retain(files, i); }
+                finally { journal.close(); }
+            }
         } catch (InterruptedException e) {
             cancelled = true;
             try { trace("MANUAL STOPPED " + e.toString()); }
@@ -246,7 +257,7 @@ public class DevelopQueue extends Thread {
         final String error = lastError;
         ui.post(new Runnable() { public void run() {
             finished = true; finishedCancelled = c; finishedFailures = failed; finishedError = error;
-            WatchService.resumeAfterBrowsing();
+            if (!pausing) WatchService.resumeAfterBrowsing();
             if (listener != null) listener.onFinished(c, failed, error);
         } });
     }

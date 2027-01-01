@@ -312,7 +312,7 @@ public class ViewerActivity extends Activity {
             status.setText("Only developed DRK JPEGs can be deleted from this viewer.");
             return;
         }
-        final AlertDialog dialog = new AlertDialog.Builder(this)
+        final AlertDialog dialog = new AlertDialog.Builder(this).setOnKeyListener(new DialogKeys(ViewerActivity.this))
             .setTitle("Delete developed photo?")
             .setMessage("Delete " + target.getName() + "?\n\nThe original camera JPEG is not affected.")
             .setPositiveButton("Yes", new DialogInterface.OnClickListener() {

@@ -51,6 +51,8 @@ final class CompactDiagnosticMenu {
         }
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             public boolean onKey(DialogInterface d, int keyCode, KeyEvent event) {
+                if (CameraKeys.isShutter(event.getKeyCode(), event.getScanCode()))
+                    return new DialogKeys(activity).onKey(d, event.getKeyCode(), event);
                 int key = CameraKeys.effective(event.getKeyCode(), event.getScanCode());
                 if (CameraKeys.isBack(key)) {
                     if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) d.dismiss();

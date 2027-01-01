@@ -215,6 +215,26 @@ public class WatchService extends Service {
         return true;
     }
 
+    // Called on the main thread. Stop polling now, let the current attempt commit.
+    private boolean leaving;
+    static void leaveDevelopment() {
+        WatchService service = active;
+        if (service == null || service.leaving) return;
+        service.leaving = true;
+        service.h.removeCallbacks(service.poll);
+        service.finishPause.run();
+    }
+
+    private final Runnable finishPause = new Runnable() {
+        public void run() {
+            if (stop || active != WatchService.this) return;
+            if (browsePause.pauseIfIdle()) {
+                stop = true;
+                stopSelf();
+            } else h.postDelayed(this, 100);
+        }
+    };
+
     static void pauseForBrowsing() {
         WatchService service = active;
         if (service != null && running && !service.stop) service.browsePause.pause();
@@ -222,7 +242,7 @@ public class WatchService extends Service {
 
     static void resumeAfterBrowsing() {
         WatchService service = active;
-        if (service != null) service.browsePause.resume();
+        if (service != null && !service.leaving) service.browsePause.resume();
     }
 
     static boolean pausedForBrowsing() {
@@ -405,14 +425,15 @@ public class WatchService extends Service {
                 percent = 0;
                 try {
                     final FilmStock jobStock = Prefs.stock(this);
-                    final DevelopSettings jobSettings = Prefs.settings(this, jobStock);
+                    final DevelopSettings jobSettings = journal.settings(f.getAbsolutePath());
+                    if (jobSettings == null) continue;
                     if (watchLog != null && !trace("SETTINGS film=" + jobStock.id
-                            + " resolution=" + (Prefs.fullRes(this) ? "full" : "half")
+                            + " resolution=" + (jobSettings.queuedFull ? "full" : "half")
                             + " contrast=" + jobSettings.contrast + " saturation=" + jobSettings.saturation
                             + " detail=" + jobSettings.detail + " grain=" + jobSettings.grain
                             + " halation=" + jobSettings.halation + " highlightTone=" + jobSettings.highlightTone
                             + " shadowTone=" + jobSettings.shadowTone + " highlightRolloff=" + jobSettings.highlightRolloff
-                            + " imprint=" + Prefs.dateImprint(this))) break;
+                            + " imprint=" + jobSettings.queuedImprint)) break;
                     developQueuedPhoto(f, jobStock, jobSettings);
                 } catch (RuntimeException e) {
                     Log.e("Darkroom", "Failed to develop " + f.getName(), e);
@@ -564,7 +585,7 @@ public class WatchService extends Service {
                     throw new InterruptedException("Processing paused");
                 MemoryGuard.check(this, file);
                 File output = Pipeline.unusedOutputFor(file);
-                String details = recordAttempt(file, stock);
+                String details = recordAttempt(file, stock, settings);
                 if (watchLog != null && !trace("BEGIN " + details + " attempt=" + attempt
                         + " output=" + output.getAbsolutePath() + "; " + memorySnapshot()))
                     throw new InterruptedException("Diagnostic log failed");
@@ -614,9 +635,9 @@ public class WatchService extends Service {
         }
     }
 
-    private String recordAttempt(File file, FilmStock stock) throws IOException {
+    private String recordAttempt(File file, FilmStock stock, DevelopSettings jobSettings) throws IOException {
         String details = file.getName() + ", film " + stock.id
-                + ", " + (Prefs.fullRes(this) ? "full" : "half") + " resolution";
+                + ", " + (jobSettings.queuedFull ? "full" : "half") + " resolution";
         if (!saveAttempt(details + ", starting; " + memorySnapshot())) {
             throw new IOException("Cannot record processing diagnostic");
         }
@@ -703,6 +724,7 @@ public class WatchService extends Service {
         trace("WATCH STOP requested pending=" + pendingCount);
         stop = true;
         running = false;
+        h.removeCallbacks(finishPause);
         if (active == this) active = null;
         recoveryBlocked = false;
         h.removeCallbacks(poll);
