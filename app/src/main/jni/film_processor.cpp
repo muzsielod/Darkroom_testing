@@ -21,12 +21,6 @@ static inline int tone_weight(int value) {
     int t = raw < 0 ? 0 : (raw > 256 ? 256 : raw);
     return (t * t * (768 - 2 * t)) >> 16;
 }
-static inline int lerp4(int a, int b, int c, int d, int wx, int wy) {
-    // Keep both axes unrounded until the final shift, including signed grain.
-    const int top = a * 256 + (b - a) * wx;
-    const int bottom = c * 256 + (d - c) * wx;
-    return (top * 256 + (bottom - top) * wy) >> 16;
-}
 // Coordinate multipliers and offsets used by the deterministic grain hash.
 // Keeping the y/seed terms outside the pixel loop preserves the exact 32-bit hash
 // while avoiding repeated coordinate multiplications for each grain channel.
@@ -149,12 +143,6 @@ static inline int hue_response(int r, int g, int b,
 }
 static inline int composite_noise(int fine, int medium) {
     return ((fine * 144 + medium * 48) * 300) >> 16;
-}
-static inline int grain_sample(int x, int verticalWeight,
-        const jint *cellX, const jint *weightX, int *row0, int *row1) {
-    const int cx = cellX[x];
-    return lerp4(row0[cx], row0[cx + 1], row1[cx], row1[cx + 1],
-        weightX[x], verticalWeight);
 }
 static inline void fill_lattice(int *row, int width, int y, int seed) {
     const uint32_t yTerm = (uint32_t)y * NOISE_Y_STEP;
@@ -321,6 +309,11 @@ struct FilmStrip {
                 // These values depend only on the current row; don't calculate y % cell
                 // for every pixel in the grain sampling path.
                 mediumYWeight = mWeights[gy % mediumCell];
+                // Interpolate vertically once per lattice point. Keep signed Q8
+                // values until the final horizontal interpolation, with no rounding.
+                int *vertical = secondGrid + mediumGrid;
+                for (int i = 0; i < mediumGrid; ++i)
+                    vertical[i] = medium0[i] * 256 + (medium1[i] - medium0[i]) * mediumYWeight;
             }
             const uint32_t noiseYTerm = (uint32_t)gy * NOISE_Y_STEP;
             const uint32_t noiseYOffsetTerm = noiseYTerm + NOISE_Y_OFFSET;
@@ -427,43 +420,48 @@ struct FilmStrip {
                 }
 
                 if (Colour || (!Mono && glow)) {
-                    const int x0 = gx0[x], x1 = gx1[x], wx = gxw[x];
-                    // Consecutive output pixels usually share a preview cell.
-                    // Cache both vertical edges in Q8, without rounding between axes.
-                    if (x0 != lastLeft || x1 != lastRight) {
-                        lastLeft = x0; lastRight = x1;
-                        const int a = glow[y1 * glowWidth + x0], b0 = glow[y1 * glowWidth + x1];
-                        const int c = glow[y2 * glowWidth + x0], d = glow[y2 * glowWidth + x1];
-                        // Equal corners interpolate to the same byte at any weight.
-                        // Retain the screen lookup even when the glow is black.
-                        if (Colour) uniform = (a == b0 && a == c && a == d) ? (a & 0xffffff) : -1;
-                        if (!Colour || uniform < 0) for (int k = 0; k < 3; ++k) {
+                    const int x0 = gx0[x];
+                    // gx1 is min(x0+1, glowWidth-1). Adjacent cells share an
+                    // unrounded vertical edge. Reuse it even on the last column.
+                    if (x0 != lastLeft) {
+                        const int x1 = gx1[x];
+                        const int a = glow[y1 * glowWidth + x0], c = glow[y2 * glowWidth + x0];
+                        const int b0 = glow[y1 * glowWidth + x1], d = glow[y2 * glowWidth + x1];
+                        for (int k = 0; k < 3; ++k) {
                             int shift = k * 8;
-                            left[k] = ((a >> shift) & 255) * (256 - wy) + ((c >> shift) & 255) * wy;
-                            right[k] = ((b0 >> shift) & 255) * (256 - wy) + ((d >> shift) & 255) * wy;
+                            int u = (a >> shift) & 255, v = (b0 >> shift) & 255;
+                            left[k] = x0 == lastRight ? right[k]
+                                : u * 256 + (((c >> shift) & 255) - u) * wy;
+                            right[k] = v * 256 + (((d >> shift) & 255) - v) * wy;
                         }
+                        // A channel with identical truncated endpoints cannot
+                        // cross a byte boundary at any intermediate weight.
+                        int lo = (left[2] & 0xff00) * 256 + (left[1] & 0xff00) + (left[0] >> 8);
+                        int hi = (right[2] & 0xff00) * 256 + (right[1] & 0xff00) + (right[0] >> 8);
+                        uniform = lo == hi ? lo : -1;
+                        lastLeft = x0;
+                        lastRight = x1;
                     }
-                    if (Colour && uniform == 0 && blackIdentity) {
-                        // The actual profile table proves zero light is an identity.
-                    } else if (Colour && uniform >= 0) {
+                    if (uniform < 0) {
+                        const int wx = gxw[x];
+                        const int hr = (left[2] * 256 + (right[2] - left[2]) * wx) >> 16;
+                        const int hg = (left[1] * 256 + (right[1] - left[1]) * wx) >> 16;
+                        const int hb = (left[0] * 256 + (right[0] - left[0]) * wx) >> 16;
+                        r = (uint8_t)screenLinear[(r << 8) | hr];
+                        g = (uint8_t)screenLinear[(g << 8) | hg];
+                        b = (uint8_t)screenLinear[(b << 8) | hb];
+                    } else if (!Colour || uniform != 0 || !blackIdentity) {
                         r = (uint8_t)screenLinear[(r << 8) | (uniform >> 16)];
                         g = (uint8_t)screenLinear[(g << 8) | ((uniform >> 8) & 255)];
                         b = (uint8_t)screenLinear[(b << 8) | (uniform & 255)];
-                    } else {
-                        const int hr0 = (left[2] * (256 - wx) + right[2] * wx) >> 16;
-                        const int hg0 = (left[1] * (256 - wx) + right[1] * wx) >> 16;
-                        const int hb0 = (left[0] * (256 - wx) + right[0] * wx) >> 16;
-                        r = ((uint8_t)screenLinear[(clamp8(r) << 8) | clamp8(hr0)]);
-                        g = ((uint8_t)screenLinear[(clamp8(g) << 8) | clamp8(hg0)]);
-                        b = ((uint8_t)screenLinear[(clamp8(b) << 8) | clamp8(hb0)]);
                     }
                 }
 
                 const bool neutral = Mono || (bw && !glow && !hueResponse);
                 if (withGrain) {
                     const int luma = neutral ? r : (77 * r + 151 * g + 28 * b) >> 8;
-                    const int medium = grain_sample(x, mediumYWeight,
-                        mCellX, mWeightX, medium0, medium1);
+                    const int *edge = secondGrid + mediumGrid + mCellX[x];
+                    const int medium = (edge[0] * 256 + (edge[1] - edge[0]) * mWeightX[x]) >> 16;
                     const int fine = noise_value_from_bases(noiseXTerm,
                         fineNoiseBase, fineNoiseOffsetBase);
                     const int baseNoise = composite_noise(fine, medium);
@@ -479,8 +477,8 @@ struct FilmStrip {
                             blueNoiseBase, blueNoiseOffsetBase), medium);
                         const int redDelta = (redNoise * scale) >> 16;
                         const int blueDelta = (blueNoise * scale) >> 16;
-                        const int redBlend = (delta * (256 - grainColour) + redDelta * grainColour) >> 8;
-                        const int blueBlend = (delta * (256 - grainColour) + blueDelta * grainColour) >> 8;
+                        const int redBlend = delta + (((redDelta - delta) * grainColour) >> 8);
+                        const int blueBlend = delta + (((blueDelta - delta) * grainColour) >> 8);
                         const int redIndex = clamp8(redBlend + 80);
                         const int blueIndex = clamp8(blueBlend + 80);
                         r = (uint8_t)densityGrain[(redIndex << 8) | r];
@@ -591,7 +589,7 @@ Java_org_darkroom_FilmLook_nativeProcessFineStrip(JNIEnv *env, jclass,
         } else {
             const int mediumGrid = grainAmt > 0 ? (width + mediumCell - 1) / mediumCell + 1 : 0;
             const int chroma = rh > 0 ? ((width+1)/2) * ((inRows+1)/2) : 0;
-            const int grids = 2 * mediumGrid;
+            const int grids = 3 * mediumGrid;
             const jlong bytes = 4LL*grids + 14LL*chroma + (sharpAmt > 0 ? 4LL*width*inRows : 0);
             int *buf = workspace ? (int*)env->GetDirectBufferAddress(workspace) : 0;
             if (bytes && (!buf || env->GetDirectBufferCapacity(workspace) < bytes)) {

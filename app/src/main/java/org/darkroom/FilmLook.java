@@ -682,8 +682,8 @@ public class FilmLook {
                 System.arraycopy(wl, 0, filter, 5, 256);
                 System.arraycopy(wc, 0, filter, 261, 511);
             }
-            // Two rows per grain lattice, then either seven short chroma planes or luminance.
-            long bytes = grainAmt > 0 ? 8L * grainMedium.row0.length : 0;
+            // Two grain lattice rows and one interpolated row, then either seven short chroma planes or luminance.
+            long bytes = grainAmt > 0 ? 12L * grainMedium.row0.length : 0;
             if (rh > 0) bytes += 14L * ((w + 1) / 2) * ((inRows + 1) / 2);
             if (sharpAmt > 0) bytes += 4L * w * inRows;
             if (bytes > Integer.MAX_VALUE) throw new OutOfMemoryError("Film strip too large");

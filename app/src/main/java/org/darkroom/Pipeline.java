@@ -51,6 +51,7 @@ public class Pipeline {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
         long previewMs, maskMs;
+        String previewPath = "off";
         long nativeValidationMs, regionMs, pixelCopyMs;
         String streamCheck = "off";
         int streamBlocks;
@@ -84,6 +85,7 @@ public class Pipeline {
                 + " jni_plan_release_us=" + (nativeResampleNs[9] / 1000L)
                 + " native_scratch_free_us=" + (nativeResampleNs[10] / 1000L)
                 + " native_total_us=" + (nativeResampleNs[11] / 1000L)
+                + " preview_path=" + previewPath
                 + " preview_ms=" + previewMs + " mask_ms=" + maskMs
                 + " halation_ms=" + halationMs
                 + " setup_ms=" + setupMs
@@ -95,7 +97,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=focus short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=bloom short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -269,7 +271,7 @@ public class Pipeline {
                 output = resized;
             }
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
-                processingPauses(fullRes), output, timings, sourceWidth, sourceHeight);
+                processingPauses(fullRes), output, timings, sourceWidth, sourceHeight, fullRes ? null : dec);
         } finally {
             if (reader != null) reader.close();
             dec.recycle();
@@ -362,7 +364,8 @@ public class Pipeline {
 
     private static void developRows(Context context, File glowFile, File out,
             File scratchDir, FilmStock st, DevelopSettings s, Progress p, int seed, boolean dateImprint,
-            int pauseCount, PixelSource source, ProfileTimings timings, int sourceWidth, int sourceHeight)
+            int pauseCount, PixelSource source, ProfileTimings timings, int sourceWidth, int sourceHeight,
+            BitmapRegionDecoder decoder)
             throws IOException, InterruptedException {
         boolean directOutput = scratchDir == null;
         File tmp = out;
@@ -385,7 +388,7 @@ public class Pipeline {
             timings.setupMs += SystemClock.elapsedRealtime() - setupStarted;
             if (look.wantsGlow()) {
                 long halationStarted = SystemClock.elapsedRealtime();
-                prepareHalation(glowFile, look, p, sourceWidth, sourceHeight, timings);
+                prepareHalation(glowFile, look, p, sourceWidth, sourceHeight, timings, decoder);
                 timings.halationMs += SystemClock.elapsedRealtime() - halationStarted;
             }
             checkCancelled(p);
@@ -434,7 +437,7 @@ public class Pipeline {
     }
 
     private static void prepareHalation(File source, FilmLook look, Progress progress,
-            int sourceWidth, int sourceHeight, ProfileTimings timings)
+            int sourceWidth, int sourceHeight, ProfileTimings timings, BitmapRegionDecoder decoder)
             throws IOException, InterruptedException {
         checkCancelled(progress);
         progress.onStage("Halation", 6);
@@ -445,23 +448,59 @@ public class Pipeline {
         // taller preview, and the halo radius is defined relative to the preview long edge.
         options.inSampleSize = FilmLook.halationPreviewSampleSize(sourceWidth, sourceHeight);
         progress.onStage("Halation preview", 6);
-        Bitmap preview = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
-        if (preview == null) throw new IOException("Could not decode halation preview");
-        int width = preview.getWidth(), height = preview.getHeight();
-        int[] pixels;
-        try {
-            checkCancelled(progress);
+        int width = 750, height = 500;
+        int[] pixels = null;
+        boolean sampled = false;
+        timings.previewPath = "file";
+        if (decoder != null && sourceWidth == 6000 && sourceHeight == 4000
+                && options.inSampleSize == 8) {
             pixels = new int[width * height];
-            preview.getPixels(pixels, 0, width, 0, 0, width, height);
-        } finally {
-            preview.recycle();
+            sampled = samplePreview(decoder, pixels, progress);
+            timings.previewPath = sampled ? "regions" : "fallback";
+        }
+        if (!sampled) {
+            checkCancelled(progress);
+            Bitmap preview = BitmapFactory.decodeFile(source.getAbsolutePath(), options);
+            if (preview == null) throw new IOException("Could not decode halation preview");
+            try {
+                checkCancelled(progress);
+                width = preview.getWidth();
+                height = preview.getHeight();
+                if (pixels == null || pixels.length != width * height) pixels = new int[width * height];
+                preview.getPixels(pixels, 0, width, 0, 0, width, height);
+            } finally {
+                preview.recycle();
+            }
         }
         checkCancelled(progress);
-        progress.onStage("Focus halation mask", 6);
+        progress.onStage("Bloom halation mask", 6);
         timings.previewMs = SystemClock.elapsedRealtime() - started;
         started = SystemClock.elapsedRealtime();
         look.consumeGlowPreview(pixels, width, height);
         timings.maskMs = SystemClock.elapsedRealtime() - started;
+    }
+
+    // Same geometry as the pixel-checked A7 Scan run. The final band has four rows.
+    private static boolean samplePreview(BitmapRegionDecoder decoder, int[] pixels, Progress progress)
+            throws InterruptedException {
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = 8;
+        for (int y = 0; y < 500; y += 8) {
+            checkCancelled(progress);
+            int rows = Math.min(8, 500 - y);
+            Bitmap block = null;
+            try {
+                block = decoder.decodeRegion(new Rect(0, y * 8, 6000, (y + rows) * 8), opts);
+                if (block == null || block.getWidth() != 750 || block.getHeight() != rows)
+                    return false;
+                block.getPixels(pixels, y * 750, 750, 0, 0, 750, rows);
+            } catch (RuntimeException | OutOfMemoryError unavailable) {
+                return false;
+            } finally {
+                if (block != null) block.recycle();
+            }
+        }
+        return true;
     }
 
     private static void writeDevelopedRows(PixelSource source, FilmLook look, DateImprint imprint,
