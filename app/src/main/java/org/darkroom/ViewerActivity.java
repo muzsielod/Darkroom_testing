@@ -4,7 +4,6 @@
 package org.darkroom;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -324,19 +323,19 @@ public class ViewerActivity extends Activity {
             status.setText("Only developed DRK JPEGs can be deleted from this viewer.");
             return;
         }
-        final AlertDialog dialog = new AlertDialog.Builder(this).setOnKeyListener(new DialogKeys(ViewerActivity.this))
-            .setTitle("Delete developed photo?")
+        final FrameDialog dialog = new FrameDialog.Builder(this)
+            .setTitle("Remove developed photo?")
             .setMessage("Delete " + target.getName() + "?\n\nThe original camera JPEG is not affected.")
-            .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
+            .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     deleteDevelopedPhoto(target);
                 }
             })
-            .setNegativeButton("No", null)
+            .setNegativeButton("Cancel", null)
             .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             public void onShow(DialogInterface d) {
-                View no = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+                View no = dialog.getButton(FrameDialog.BUTTON_NEGATIVE);
                 if (no != null) {
                     no.setFocusable(true);
                     no.setFocusableInTouchMode(true);

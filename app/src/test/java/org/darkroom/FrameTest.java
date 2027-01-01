@@ -47,4 +47,19 @@ public class FrameTest {
         assertTrue(restored.queuedFull);
         assertFalse(restored.queuedImprint);
     }
+
+    @Test public void stableCameraStartsAfterQuietPeriodAndCaptureInterrupts() {
+        CaptureQuietPeriod quiet = new CaptureQuietPeriod(15000,0);
+        quiet.scanFinished(false,0);
+        quiet.activity(3000);
+        quiet.scanFinished(true,3000);
+        quiet.scanFinished(false,6000);
+        for (long t=9000; t<=21000; t+=3000) quiet.scanFinished(false,t);
+        assertEquals(-1L,quiet.readyGeneration(20999));
+        long token = quiet.readyGeneration(21000);
+        assertTrue(token>=0);
+        assertFalse(quiet.interrupted(token));
+        quiet.activity(22000);
+        assertTrue(quiet.interrupted(token));
+    }
 }

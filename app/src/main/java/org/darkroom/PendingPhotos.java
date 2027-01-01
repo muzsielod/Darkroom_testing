@@ -12,13 +12,19 @@ import java.util.List;
 /** A film owns its pending work. Changing a slider only affects later captures. */
 final class PendingPhotos extends SQLiteOpenHelper {
     private final String film;
-    private final String recipe;
+    private final Context context;
+    private final FilmStock stock;
 
     PendingPhotos(Context context) {
         super(context, "watch-jobs.db", null, 2);
-        FilmStock stock = Prefs.stock(context);
+        this.context = context.getApplicationContext();
+        stock = Prefs.stock(context);
         film = stock.id;
-        recipe = encode(Prefs.settings(context, stock), Prefs.fullRes(context), Prefs.dateImprint(context));
+    }
+
+    // The menu can edit this film while watching. Snapshot on detection, not service start.
+    private String recipe() {
+        return encode(Prefs.settings(context, stock), Prefs.fullRes(context), Prefs.dateImprint(context));
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -29,7 +35,7 @@ final class PendingPhotos extends SQLiteOpenHelper {
         if (oldVersion != 1) throw new IllegalStateException("Unsupported journal version");
         db.execSQL("ALTER TABLE pending RENAME TO previous_jobs");
         onCreate(db);
-        db.execSQL("INSERT INTO pending SELECT ?,path,? FROM previous_jobs", new Object[]{film,recipe});
+        db.execSQL("INSERT INTO pending SELECT ?,path,? FROM previous_jobs", new Object[]{film,recipe()});
         db.execSQL("DROP TABLE previous_jobs");
     }
 
@@ -62,7 +68,7 @@ final class PendingPhotos extends SQLiteOpenHelper {
 
     void add(String path) {
         getWritableDatabase().execSQL("INSERT OR IGNORE INTO pending(film,path,recipe) VALUES(?,?,?)",
-            new Object[]{film,path,recipe});
+            new Object[]{film,path,recipe()});
     }
 
     void retain(List<File> files, int from) {

@@ -30,6 +30,12 @@ public class CameraBackView extends View {
     private final int slop;
     private float startX, startY, w, h, unit;
     private boolean menu;
+    private String watchStatus = "";
+    void setWatchStatus(String value) {
+        if (value.equals(watchStatus)) return;
+        watchStatus = value;
+        invalidate();
+    }
     private int focus;
 
     CameraBackView(Context context, List<FilmStock> stocks, int selected, Listener listener) {
@@ -103,7 +109,8 @@ public class CameraBackView extends View {
                 panel(c, x*w, .70f*h, .30f*w, .24f*h, i==focus ? AMBER : PANEL);
                 label(c,ACTIONS[i],x,.70f,.067f,.265f,i==focus ? INK : PAPER,true);
             }
-            label(c,"DELETE   Change film",.5f,.925f,.048f,.9f,MUTED,false);
+            label(c,watchStatus,.5f,.875f,.047f,.94f,AMBER,true);
+            label(c,"DELETE   Change film",.5f,.955f,.042f,.9f,MUTED,false);
             return;
         }
         label(c,grid.brand(0)+"    "+(grid.row()+1)+" / "+grid.count(),.5f,.063f,.055f,.8f,AMBER,true);
@@ -156,7 +163,7 @@ public class CameraBackView extends View {
             if (Math.abs(dx)>Math.abs(dy)) move(dx<0?1:-1,0);
             else move(0,dy<0?1:-1);
         } else if (menu) {
-            if (startY>.88f*h) ((MainActivity)getContext()).onBackPressed();
+            if (startY>.915f*h) ((MainActivity)getContext()).onBackPressed();
             else for (int i=0;i<3;i++) {
                 if (Math.abs(startX-(.18f+.32f*i)*w)<.15f*w && Math.abs(startY-.70f*h)<.12f*h) {
                     focus=i; choose(); break;

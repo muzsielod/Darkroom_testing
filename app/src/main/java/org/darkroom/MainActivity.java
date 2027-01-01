@@ -5,7 +5,6 @@ package org.darkroom;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -63,7 +62,8 @@ public class MainActivity extends Activity {
     private boolean processingKeepScreenOn;
 
     private int screen = HOME;
-    private static boolean pausing;
+    private static boolean pausing, returnToPicker;
+    private String manualStage = "";
     private File root, dir;
     private final List<File> selected = new ArrayList<File>();
     private List<FilmStock> stocks;
@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
     private boolean diagnosticSelection;
     private boolean decoderSelection;
     private boolean homeDeleteDown, homeDeleteLong;
-    private AlertDialog activeDialog;
+    private FrameDialog activeDialog;
     private boolean editing; // a settings slider has been "entered" so left/right/wheel change its value
     private List<File> browseEntries = new ArrayList<File>();
     private boolean browseHasUp;
@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     private int manualIndex, manualTotal, manualPercent;
     private boolean deletePending;
     private boolean exitDialogShown;
-    private AlertDialog busyExitDialog;
+    private FrameDialog busyExitDialog;
     private boolean manualStartPending;
     private final Runnable startManualWhenPaused = new Runnable() {
         public void run() {
@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
             if (!homeDeleteDown || screen != HOME || isBusy()) return;
             homeDeleteLong = true;
             if (WatchService.running) {
-                new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Diagnostic test")
+                new FrameDialog.Builder(MainActivity.this).setTitle("Diagnostic test")
                     .setMessage("Stop watching before starting the diagnostic test.")
                     .setPositiveButton("OK", null).show();
                 return;
@@ -118,7 +118,7 @@ public class MainActivity extends Activity {
         try {
             Prefs.setDiagnosticLogging(this, true);
         } catch (IllegalStateException e) {
-            new AlertDialog.Builder(this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Diagnostics unavailable")
+            new FrameDialog.Builder(this).setTitle("Diagnostics unavailable")
                 .setMessage(e.getMessage()).setPositiveButton("OK", null).show();
             return;
         }
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
 
     private final DiagnosticQueue.Listener diagnosticListener = new DiagnosticQueue.Listener() {
         public void onProgress(int i, int n, String stage, int pct) {
-            manualIndex = i; manualTotal = n; manualPercent = pct;
+            manualIndex = i; manualTotal = n; manualPercent = pct; manualStage = stage;
             if (screen == BUSY) {
                 updateBusy();
             }
@@ -146,16 +146,16 @@ public class MainActivity extends Activity {
             showHome();
             String location = logPath.length() == 0 ? "No log could be created." : "Log: " + logPath;
             if (error.length() > 0) {
-                activeDialog = new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Diagnostic stopped")
+                activeDialog = new FrameDialog.Builder(MainActivity.this).setTitle("Diagnostic stopped")
                     .setMessage(error + "\n\n" + location).setPositiveButton("OK", null).show();
             } else if (completed != null && completed.decoderOnly() && !cancelled) {
-                activeDialog = new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Decoder test completed")
+                activeDialog = new FrameDialog.Builder(MainActivity.this).setTitle("Decoder test completed")
                     .setMessage(location).setPositiveButton("OK", null).show();
             } else if (cancelled || repeat) {
-                activeDialog = new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Diagnostic stopped")
+                activeDialog = new FrameDialog.Builder(MainActivity.this).setTitle("Diagnostic stopped")
                     .setMessage(location).setPositiveButton("OK", null).show();
             } else {
-                activeDialog = new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Initial test completed")
+                activeDialog = new FrameDialog.Builder(MainActivity.this).setTitle("Initial test completed")
                     .setMessage(location + "\n\nStart repeated testing? It will continue until stopped "
                         + "and can fill the card. Double-press Delete and choose Exit to stop.")
                     .setPositiveButton("Start repeat", new DialogInterface.OnClickListener() {
@@ -169,6 +169,7 @@ public class MainActivity extends Activity {
     };
     private final DevelopQueue.Listener manualListener = new DevelopQueue.Listener() {
         public void onProgress(int i, int n, String name, String st, int pct) {
+            manualStage = name + "   " + st;
             manualIndex = i + 1;
             manualTotal = n;
             manualPercent = pct;
@@ -183,7 +184,7 @@ public class MainActivity extends Activity {
             if (!paused && WatchService.running) showWatch();
             else if (!paused) showMenu();
             if (failures > 0) {
-                activeDialog = new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Development failed")
+                activeDialog = new FrameDialog.Builder(MainActivity.this).setTitle("Development failed")
                     .setMessage("Failed: " + failures + " photo(s)\n" + lastError)
                     .setPositiveButton("OK", null).show();
             } else if (!cancelled && !paused) {
@@ -204,7 +205,8 @@ public class MainActivity extends Activity {
                 if (WatchService.running) WatchService.leaveDevelopment();
                 if (queue == null && !WatchService.running && !WatchService.starting) {
                     pausing = false;
-                    showMenu();
+                    if (returnToPicker) showHome(); else showMenu();
+                    returnToPicker = false;
                 } else if (screen == BUSY) updateBusy();
             } else if (isBusy()) {
                 if (screen != BUSY) showBusy();
@@ -217,6 +219,8 @@ public class MainActivity extends Activity {
                 showMenu();
                 if (WatchService.lastError.length() > 0)
                     Toast.makeText(MainActivity.this, WatchService.lastError, Toast.LENGTH_LONG).show();
+            } else if (screen == MENU) {
+                homeView.setWatchStatus(watchSummary());
             } else updateWatch();
             ui.postDelayed(this, 250);
         }
@@ -359,10 +363,16 @@ public class MainActivity extends Activity {
                 public boolean choose(int i) {
                     if (!selectFilm(stocks.get(i))) return false;
                     screen = MENU;
+                    ensureWatching();
+                    homeView.setWatchStatus(watchSummary());
                     return true;
                 }
                 public void action(int item) {
-                    if (item == 0) startWatching();
+                    if (item == 0) {
+                        if (ensureWatching()) {
+                            if (WatchService.busy && WatchService.running) showBusy(); else showWatch();
+                        }
+                    }
                     else if (item == 1) openViewer();
                     else showSettings();
                 }
@@ -376,6 +386,7 @@ public class MainActivity extends Activity {
     private void showMenu() {
         showHome();
         screen = MENU;
+        homeView.setWatchStatus(watchSummary());
         homeView.mode(true);
     }
 
@@ -384,6 +395,7 @@ public class MainActivity extends Activity {
         pausing = true;
         if (queue != null) queue.pauseAfterPhoto();
         WatchService.leaveDevelopment();
+        if (screen == MENU) homeView.setWatchStatus(watchSummary());
         if (screen == BUSY) updateBusy();
         else if (screen == WATCH) ((TextView)findViewById(R.id.status)).setText("Pausing...");
     }
@@ -424,9 +436,9 @@ public class MainActivity extends Activity {
     }
 
     private void confirmExit() {
-        activeDialog = new AlertDialog.Builder(this).setOnKeyListener(new DialogKeys(MainActivity.this))
-            .setTitle("Darkroom")
-            .setMessage("Exit the app or keep it running minimized?")
+        activeDialog = new FrameDialog.Builder(this)
+            .setTitle("Leave Darkroom?")
+            .setMessage("Minimize to return to the camera. Exit closes Darkroom.")
             .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     if (isBusy()) return;
@@ -443,7 +455,12 @@ public class MainActivity extends Activity {
     private void goBack() {
         switch (screen) {
             case HOME: confirmExit(); break;
-            case MENU: showHome(); break;
+            case MENU:
+                if (WatchService.running || WatchService.starting) {
+                    returnToPicker = true;
+                    pauseDevelopment();
+                } else showHome();
+                break;
             case SETTINGS: Prefs.save(this, settings); showMenu(); break;
             case WATCH: pauseDevelopment(); break;
             case BROWSE:
@@ -505,7 +522,7 @@ public class MainActivity extends Activity {
                     c.setOnCheckedChangeListener(null);
                     c.setChecked(Prefs.dateImprint(MainActivity.this));
                     c.setOnCheckedChangeListener(this);
-                    activeDialog = new AlertDialog.Builder(MainActivity.this).setOnKeyListener(new DialogKeys(MainActivity.this)).setTitle("Setting not saved")
+                    activeDialog = new FrameDialog.Builder(MainActivity.this).setTitle("Setting not saved")
                         .setMessage(e.getMessage()).setPositiveButton("OK", null).show();
                 }
             }
@@ -685,6 +702,8 @@ public class MainActivity extends Activity {
 
     private void minimizeForShutter() {
         if (screen == SETTINGS) Prefs.save(this, settings);
+        if (screen == MENU && !pausing && (WatchService.running || WatchService.starting))
+            showWatch();
         moveTaskToBack(true);
     }
 
@@ -780,7 +799,7 @@ public class MainActivity extends Activity {
 
     private boolean isBusy() {
         return queue != null || diagnosticQueue != null
-            || (WatchService.running && WatchService.busy && !WatchService.pausedForBrowsing());
+            || ((screen == WATCH || screen == BUSY) && WatchService.running && WatchService.busy && !WatchService.pausedForBrowsing());
     }
 
     private void showBusy() {
@@ -816,7 +835,7 @@ public class MainActivity extends Activity {
         int total = manual ? manualTotal : WatchService.busyTotal;
         int percent = manual ? manualPercent : WatchService.percent;
         ((TextView) findViewById(R.id.busy_title)).setText(pausing ? "Pausing after this photo..." : diagnosticQueue != null ? "Running photo test..." : stock.name);
-        ((TextView) findViewById(R.id.busy_status)).setText(manual ? "Developing selected photos" : WatchService.status);
+        ((TextView) findViewById(R.id.busy_status)).setText(manual ? manualStage : WatchService.status);
         ((TextView) findViewById(R.id.busy_count)).setText(index + "/" + total);
         ((TextView) findViewById(R.id.busy_percent)).setText(percent + "%");
         ((ProgressBar) findViewById(R.id.busy_bar)).setProgress(percent);
@@ -831,7 +850,7 @@ public class MainActivity extends Activity {
     private void showBusyExitDialog() {
         if (exitDialogShown) return;
         exitDialogShown = true;
-        AlertDialog dialog = new AlertDialog.Builder(this).setOnKeyListener(new DialogKeys(MainActivity.this))
+        FrameDialog dialog = new FrameDialog.Builder(this)
             .setTitle("Exit or resume?")
             .setMessage("Exit stops processing. Watched photos remain pending.")
             .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
@@ -852,10 +871,25 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void startWatching() {
-        if (WatchService.running && !WatchService.recoveryBlocked) { showWatch(); return; }
-        if (showInterruptionIfPresent()) return;
-        Prefs.save(this, settings);
+    private String watchSummary() {
+        if (pausing) return "Pausing after current photo...";
+        if (WatchService.starting) return "Starting...";
+        if (WatchService.recoveryBlocked) return "Interrupted   /   Open Develop";
+        if (!WatchService.running) return WatchService.lastError.length() > 0
+            ? "Stopped   /   Open Develop" : "Paused   /   Develop to resume";
+        if (WatchService.busy) return WatchService.busyIndex + " / " + WatchService.busyTotal
+            + "     " + WatchService.percent + "%   " + WatchService.status;
+        if (WatchService.lastError.length() > 0) return "Check Develop for errors";
+        if (WatchService.storageBlocked) return "Waiting for storage";
+        if (WatchService.pendingCount > 0) return "Pending   " + WatchService.pendingCount;
+        return "Watching   /   " + WatchService.done + " developed";
+    }
+
+    private boolean ensureWatching() {
+        if (WatchService.starting) return true;
+        if (WatchService.running && !WatchService.recoveryBlocked) return true;
+        if (showInterruptionIfPresent()) return false;
+        WatchService.lastError = "";
         Intent i = new Intent(this, WatchService.class);
         WatchService.starting = true;
         try {
@@ -863,10 +897,11 @@ public class MainActivity extends Activity {
                 throw new IllegalStateException("Development service unavailable");
         } catch (RuntimeException e) {
             WatchService.starting = false;
-            Toast.makeText(this, "Cannot start development: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            return;
+            WatchService.lastError = "Cannot start development: " + e.getMessage();
+            Toast.makeText(this, WatchService.lastError, Toast.LENGTH_LONG).show();
+            return false;
         }
-        showWatch();
+        return true;
     }
 
     // ---------- Watching ----------
@@ -898,7 +933,7 @@ public class MainActivity extends Activity {
     private void updateWatch() {
         if (screen != WATCH) return;
         ((TextView) findViewById(R.id.stock)).setText(stock.name);
-        ((TextView) findViewById(R.id.status)).setText(WatchService.running ? WatchService.status : "Starting...");
+        ((TextView) findViewById(R.id.status)).setText(WatchService.storageBlocked ? "Waiting for readable camera folders" : WatchService.running ? WatchService.status : "Starting...");
         findViewById(R.id.recovery).setVisibility(WatchService.recoveryBlocked ? View.VISIBLE : View.GONE);
         ((ProgressBar) findViewById(R.id.bar)).setProgress(WatchService.percent);
         ((TextView) findViewById(R.id.summary)).setText("Developed: " + WatchService.done
@@ -1007,6 +1042,10 @@ public class MainActivity extends Activity {
     }
 
     private void openViewer() {
+        if (WatchService.running && WatchService.busy) {
+            Toast.makeText(this, "Photo processing in progress. Open Develop to check progress or pause.", Toast.LENGTH_LONG).show();
+            return;
+        }
         startActivity(new Intent(this, ViewerActivity.class));
     }
 
@@ -1024,6 +1063,7 @@ public class MainActivity extends Activity {
 
     private void showProgress() {
         if (showInterruptionIfPresent()) return;
+        manualStage = "Preparing selected photos...";
         manualIndex = 1;
         manualTotal = selected.size();
         manualPercent = 0;
@@ -1040,6 +1080,7 @@ public class MainActivity extends Activity {
 
     private void startDiagnostic(List<File> files, FilmStock selectedStock,
             DevelopSettings selectedSettings, boolean repeat, boolean decoderOnly) {
+        manualStage = "Preparing test...";
         manualIndex = 0;
         manualTotal = decoderOnly ? 3 : files.size() * 2;
         manualPercent = 0;
@@ -1052,7 +1093,7 @@ public class MainActivity extends Activity {
         final android.content.SharedPreferences diagnostics = getSharedPreferences("processing-diagnostics", MODE_PRIVATE);
         final String previous = diagnostics.getString("active", "");
         if (previous.length() == 0) return false;
-        activeDialog = new AlertDialog.Builder(this).setOnKeyListener(new DialogKeys(MainActivity.this))
+        activeDialog = new FrameDialog.Builder(this)
             .setTitle("Processing stopped for safety")
             .setMessage("An earlier attempt was interrupted. The cause is unknown. Please photograph this report before acknowledging it:\n\n"
                 + previous + "\n\nAcknowledging stops watching without retrying. Pending photos remain; starting watching again may retry them.")

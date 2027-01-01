@@ -13,8 +13,10 @@ final class DialogKeys implements DialogInterface.OnKeyListener {
         boolean shutter = CameraKeys.isShutter(key, event.getScanCode());
         if (!shutter && !CameraKeys.isBack(CameraKeys.effective(key,event.getScanCode()))) return false;
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            dialog.cancel();
-            if (shutter) owner.moveTaskToBack(true);
+            if (shutter) {
+                dialog.dismiss();
+                owner.moveTaskToBack(true);
+            } else dialog.cancel();
         }
         return true;
     }

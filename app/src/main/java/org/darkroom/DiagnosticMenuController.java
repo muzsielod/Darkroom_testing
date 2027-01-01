@@ -2,7 +2,6 @@
 package org.darkroom;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.os.Environment;
 import android.widget.Toast;
@@ -25,11 +24,12 @@ final class DiagnosticMenuController {
     }
 
     void show() {
-        String message = "Development tests process photos twice. Originals are unchanged. "
-            + "A camera restart is possible; stop if hot or unstable. Logs and test JPEGs: Darkroom/LOGS. "
-            + "Processing logs are " + (Prefs.diagnosticLogging(activity) ? "enabled" : "disabled")
-            + "; choosing photos for a test enables them.";
-        CompactDiagnosticMenu.show(activity, "Diagnostic test", message,
+        String message = "Logs  " + (Prefs.diagnosticLogging(activity) ? "On" : "Off")
+            + "     Pause  " + (Prefs.shortPauses ? "5 s" : "15 s")
+            + "\nRow reuse  " + (Prefs.reuseRows ? "On" : "Off")
+            + "\n\nDevelopment tests run twice and enable logs. Originals stay unchanged. "
+            + "Stop if hot or unstable. The camera may restart.\n\nDarkroom/LOGS";
+        CompactDiagnosticMenu.show(activity, "Diagnostics", message,
             new String[] { "Choose test", Prefs.diagnosticLogging(activity) ? "Disable logs" : "Enable logs",
                 Prefs.shortPauses ? "Restore normal pauses" : "Test shorter pauses",
                 Prefs.reuseRows ? "Disable row reuse" : "Test row reuse" },
@@ -45,7 +45,7 @@ final class DiagnosticMenuController {
     }
 
     private void confirmExperiment(final boolean timing) {
-        new AlertDialog.Builder(activity).setOnKeyListener(new DialogKeys(activity)).setTitle("Experimental setting")
+        new FrameDialog.Builder(activity).setTitle("Experimental setting")
             .setMessage(timing
                 ? "Use 5 seconds between photos and half-second processing pauses. Monitor heat and stability. "
                     + "The capture quiet period stays at 15 seconds. Resets on process restart."
@@ -70,6 +70,8 @@ final class DiagnosticMenuController {
                     else if (item == 4) selection.cpuTest();
                     else selection.begin(item == 1);
                 }
+            }, new Runnable() {
+                public void run() { show(); }
             });
     }
 
@@ -79,13 +81,13 @@ final class DiagnosticMenuController {
             Prefs.setDiagnosticLogging(activity, enabled);
             Toast.makeText(activity, "Processing logs " + (enabled ? "enabled" : "disabled"), Toast.LENGTH_LONG).show();
         } catch (IllegalStateException e) {
-            new AlertDialog.Builder(activity).setOnKeyListener(new DialogKeys(activity)).setTitle("Diagnostics unavailable")
+            new FrameDialog.Builder(activity).setTitle("Diagnostics unavailable")
                 .setMessage(e.getMessage()).setPositiveButton("OK", null).show();
         }
     }
 
     private void showWheelInput() {
-        new AlertDialog.Builder(activity).setOnKeyListener(new DialogKeys(activity)).setTitle("Experimental wheel input")
+        new FrameDialog.Builder(activity).setTitle("Experimental wheel input")
             .setMessage("This attempts up to four right/left wheel pairs at 30-second intervals, starting "
                 + "15 seconds after Darkroom is minimized. They go to the focused window and may change "
                 + "camera settings or trigger actions; the two directions may not cancel. Android may deny "
@@ -98,7 +100,7 @@ final class DiagnosticMenuController {
                         Toast.makeText(activity, "Wheel test log: " + path, Toast.LENGTH_LONG).show();
                         if (!activity.moveTaskToBack(true)) {
                             WheelInputDiagnostic.stopTest();
-                            new AlertDialog.Builder(activity).setOnKeyListener(new DialogKeys(activity)).setTitle("Wheel test stopped")
+                            new FrameDialog.Builder(activity).setTitle("Wheel test stopped")
                                 .setMessage("Could not minimize Darkroom. No test should be relied on.")
                                 .setPositiveButton("OK", null).show();
                         }
@@ -112,7 +114,7 @@ final class DiagnosticMenuController {
     }
 
     private void showWheelError(String message) {
-        new AlertDialog.Builder(activity).setOnKeyListener(new DialogKeys(activity)).setTitle("Wheel test unavailable")
+        new FrameDialog.Builder(activity).setTitle("Wheel test unavailable")
             .setMessage(message).setPositiveButton("OK", null).show();
     }
 
@@ -128,7 +130,7 @@ final class DiagnosticMenuController {
         } catch (SecurityException e) {
             location = "Could not save diagnostic log: " + e;
         }
-        new AlertDialog.Builder(activity).setOnKeyListener(new DialogKeys(activity)).setTitle("Power settings (read only)")
+        new FrameDialog.Builder(activity).setTitle("Power settings (read only)")
             .setMessage(report + "\n\n" + location).setPositiveButton("OK", null).show();
     }
 }

@@ -36,6 +36,7 @@ public class WatchService extends Service {
     // Simple shared state for the UI (read once a second)
     static boolean starting; // main thread only
     private static boolean pauseOnStart;
+    static volatile boolean storageBlocked;
     public static volatile boolean running;
     public static volatile boolean recoveryBlocked;
     public static volatile String status = "";
@@ -124,7 +125,9 @@ public class WatchService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        scan(true); // everything already on the card is ignored
+        scan(true); // Ignore pre-existing JPEGs unless already journaled.
+        if (!stop) trace("WATCH READY film=" + Prefs.stock(this).id + " baseline=" + seen.size()
+            + " pending=" + pendingCount + " blocked=" + storageBlocked);
         if (stop) return START_NOT_STICKY;
         h.postDelayed(poll, POLL_MS);
         startStyleMonitor();
@@ -339,6 +342,7 @@ public class WatchService extends Service {
         unreadableFolders.clear();
         unreadableFolders.addAll(state.unreadable);
         scanFailed = state.failed;
+        storageBlocked = !state.unreadable.isEmpty();
         quiet.scanFinished(state.writing || !state.unreadable.isEmpty(), SystemClock.elapsedRealtime());
         updateStorageWarning(state.unreadable.contains(directories.get(0).getAbsolutePath()));
     }
@@ -421,8 +425,9 @@ public class WatchService extends Service {
                         + " pending=" + pendingCount + "; " + memorySnapshot())) break;
                 long wait = nextPhotoAt - SystemClock.elapsedRealtime();
                 if (wait > 0) {
-                    status = "Pausing before " + f.getName();
+
                     while (wait > 0 && isPending(f)) {
+                        status = "Next photo in " + ((wait + 999)/1000) + "s   " + f.getName();
                         Thread.sleep(Math.min(wait, 250));
                         wait = nextPhotoAt - SystemClock.elapsedRealtime();
                     }
@@ -578,7 +583,8 @@ public class WatchService extends Service {
         while ((remaining = quiet.remaining(SystemClock.elapsedRealtime())) > 0) {
             if (stop) throw new InterruptedException("Watching stopped");
             if (!isPending(file) || browsePause.interrupted(pauseGeneration)) return;
-            status = "Waiting for camera activity to settle before " + file.getName();
+            status = storageBlocked ? "Waiting for readable camera folders"
+                : "Camera quiet time   " + ((remaining + 999)/1000) + "s   " + file.getName();
             Thread.sleep(Math.min(remaining, 1000));
         }
     }
@@ -617,7 +623,7 @@ public class WatchService extends Service {
             private int lastMilestone = -1;
 
             public void onStage(String stage, int pct) {
-                status = "Developing " + file.getName();
+                status = file.getName() + "   " + stage;
                 percent = pct;
                 int milestone = pct / 10;
                 if (milestone != lastMilestone) {
@@ -734,6 +740,7 @@ public class WatchService extends Service {
         trace("WATCH STOP requested pending=" + pendingCount);
         stop = true;
         running = false;
+        storageBlocked = false;
         h.removeCallbacks(finishPause);
         if (active == this) active = null;
         recoveryBlocked = false;
