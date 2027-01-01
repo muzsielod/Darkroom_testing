@@ -4,7 +4,7 @@ Frame uses its own app ID and starts with its own preferences. Leave Prism idle 
 
 ## Camera controls
 
-- Left and Right change brand. Up and Down change film. The picker remembers the last row in each brand during the session. OK selects the film. Delete at Home opens the exit prompt. Hold Delete at Home for diagnostics.
+- Left and Right change brand. Up and Down change film. The picker remembers the last row in each brand during the session and restores confirmed choices on relaunch. OK selects the film. Delete at Home opens the exit prompt. Hold Delete at Home for diagnostics.
 - The film menu opens on Develop. View Photos browses all developed DRK JPEGs. Up hides the viewer controls and Down restores them. Delete goes back. Only Remove followed by confirmation deletes a developed JPEG.
 - Settings saves adjustments, resolution and date imprint by film. Delete returns to the film menu.
 - Develop starts watching immediately. Wait for the ready status before shooting. Existing Photos opens the manual JPEG browser. Delete moves up one directory, then returns to automatic development.

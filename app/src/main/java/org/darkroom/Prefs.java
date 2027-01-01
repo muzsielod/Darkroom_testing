@@ -20,6 +20,16 @@ public class Prefs {
             throw new IllegalStateException("Could not save selected film");
     }
 
+    static void chooseFilm(Context c, FilmStock film) {
+        if (!sp(c).edit().putString("stock", film.id)
+                .putString("lastFilm." + FilmGrid.brandName(film), film.id).commit())
+            throw new IllegalStateException("Could not save selected film");
+    }
+
+    static boolean remembered(Context c, FilmStock film) {
+        return film.id.equals(sp(c).getString("lastFilm." + FilmGrid.brandName(film), ""));
+    }
+
     public static DevelopSettings settings(Context c) {
         return settings(c, stock(c));
     }

@@ -37,6 +37,10 @@ public class CameraBackView extends View {
         this.stocks = stocks;
         this.listener = listener;
         grid = new FilmGrid(stocks, selected);
+        for (int i=0; i<stocks.size(); i++) {
+            FilmStock film = stocks.get(i);
+            if (Prefs.remembered(context, film)) grid.remember(film, i);
+        }
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         setFocusable(true);
         setFocusableInTouchMode(true);

@@ -353,6 +353,7 @@ public class MainActivity extends Activity {
 
     private void showHome() {
         screen = HOME;
+        syncProcessingPowerSaver();
         if (homeView == null) {
             homeView = new CameraBackView(this, stocks, indexOfStock(), new CameraBackView.Listener() {
                 public boolean choose(int i) {
@@ -397,7 +398,7 @@ public class MainActivity extends Activity {
         try {
             // The journal belongs to one film for the entire service lifetime.
             if (WatchService.running || WatchService.starting || pausing) return false;
-            Prefs.setStock(this, next.id);
+            Prefs.chooseFilm(this, next);
             stock = next;
             settings = Prefs.settings(this, stock);
             return true;
@@ -871,6 +872,7 @@ public class MainActivity extends Activity {
     // ---------- Watching ----------
     private void showWatch() {
         screen = WATCH;
+        syncProcessingPowerSaver();
         setContentView(R.layout.screen_watch);
         findViewById(R.id.existing).setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { openFileBrowser(); }
@@ -911,6 +913,7 @@ public class MainActivity extends Activity {
     // ---------- Manual: browse + progress ----------
     private void showBrowse(final int position) {
         screen = BROWSE;
+        syncProcessingPowerSaver();
         setContentView(R.layout.screen_browse);
         String shown = dir.equals(root) ? "DCIM"
             : "DCIM" + dir.getAbsolutePath().substring(root.getAbsolutePath().length());

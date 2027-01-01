@@ -25,6 +25,14 @@ final class FilmGrid {
         }
     }
 
+    static String brandName(FilmStock film) { return BRANDS[brandOf(film)]; }
+
+    void remember(FilmStock film, int index) {
+        int b = brandOf(film);
+        int row = groups.get(b).indexOf(index);
+        if (b != column && row >= 0) rows[b] = row;
+    }
+
     private static int brandOf(FilmStock film) {
         if (film.spectral || film.name.startsWith("Full Spectrum")) return 6;
         for (int i = 0; i < 6; i++)
