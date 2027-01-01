@@ -84,3 +84,19 @@ previous kernel. The A7 processed all 62 strips through the optimized path on bo
 
 These single runs exclude the initial quiet period. Region decoding and copying are
 included in decode_ms. Logs remain opt-in for the standard Darkroom package.
+
+## Stream JPEG regions
+
+On the original A7, Stream (d3220ee) reads 32-row aligned JPEG regions for 6000×4000
+HALF at Detail 50 with row reuse off. The first strip is checked against Area. A
+mismatch or failed block read disables aligned reads for the rest of that photo.
+At most one block is retained between strips. Run tools/AlignedRowParity.java with
+AlignedRowReader.java to check row boundaries and fallback signals on a host JVM.
+
+| Film on _DSC0306.JPG | HALF elapsed | Region decode | First strip | Blocks |
+|---|---:|---:|---|---:|
+| Portra 400 | 51.345 s | 8.174 s | matched | 125 |
+| Tri-X 400 | 34.797 s | 8.188 s | matched | 125 |
+
+One run each, excluding the capture quiet period. Both images passed visual review.
+The first-strip check does not establish full-image pixel identity.
