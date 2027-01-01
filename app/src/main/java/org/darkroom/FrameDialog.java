@@ -107,9 +107,9 @@ final class FrameDialog extends Dialog {
             button.setMinHeight(0);
             button.setMinimumHeight(0);
             if (b.exit) {
-                button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.075f);
+                button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.067f);
                 button.setGravity(Gravity.CENTER);
-                button.setMinimumHeight(height/5);
+                button.setMinimumHeight(height*17/100);
             }
             button.setFocusableInTouchMode(true);
             button.setOnClickListener(new View.OnClickListener() {
