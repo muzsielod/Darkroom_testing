@@ -133,3 +133,30 @@ runs (logs 33 through 36), in seconds excluding the capture quiet period.
 
 FULL skips resizing and uses the file preview for halation (4.099 s on
 Portra). Both FULL runs used 32-row strips and three cooling pauses.
+
+## Prism baseline and remaining work
+
+Prism e3ed0e8 on the original Sony A7, _DSC0306.JPG, Detail 50, default film
+settings, no imprint. Times are individual SUCCESS elapsed_ms values converted
+to seconds. They exclude the initial quiet period and include cooling pauses.
+
+| Film | Resolution | Log | Hybrid | Prism | Prism JPEG encode |
+|---|---|---|---:|---:|---:|
+| Portra 400 | FULL | L0000037.TXT | 60.724 | 59.199 | 9.463 |
+| Tri-X 400 | FULL | L0000038.TXT | 34.887 | 35.039 | 6.955 |
+| Tri-X 400 | HALF | L0000039.TXT | 31.483 | 31.323 | 3.468 |
+| Portra 400 | HALF | L0000040.TXT | 47.193 | 46.134 | 4.744 |
+
+Portra improved at both sizes. Tri-X differences were under 0.2 s in each
+direction. Each combination has one run. See [Prism](prism.md) for the kernel
+changes. These four single-photo jobs do not establish batch stability.
+
+1. Next run the [manual batch memory test](batch-memory.md). Keep the worker
+   lifecycle, memory checks, quiet period and normal cooling delays intact.
+2. After stability testing, profile the remaining FULL Portra costs (24.527 s
+   film, 13.442 s decoder startup plus reads, 9.463 s JPEG encoding). Verify
+   the actual camera ABI and CPU features before attempting ARM tuning.
+   Repeat paired runs on varied inputs before choosing a separate mono encoder.
+3. Preserve fixed-seed pixel and JPEG checks. Do not enable Scan's sequential
+   decoder (497,828 RGB mismatches on the test photo) or Swift's slower direct
+   copy based solely on host benchmarks.
