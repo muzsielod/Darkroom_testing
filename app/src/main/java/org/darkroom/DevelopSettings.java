@@ -5,6 +5,8 @@ package org.darkroom;
 
 /** General sliders are 0..100; bwFilter is a preset index from 0..5. */
 public class DevelopSettings {
+    // Non-null only when restoring a saved queue entry.
+    Boolean queuedFull, queuedImprint;
     public int highlightTone = 50;
     public int shadowTone = 50;
     public int grain = 50;

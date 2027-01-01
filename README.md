@@ -18,7 +18,7 @@ problems on the [GitHub issue tracker](https://github.com/muzsielod/Darkroom/iss
 - The default output is **50% of the source pixel count**, preserving aspect ratio.
   For example, 4000×6000 (24 MP) becomes approximately 2828×4243 (12 MP); an
   APS-C JPEG of 4000×3000 (12 MP) becomes approximately 2828×2121 (6 MP).
-  Options can enable full resolution, which requires more time and memory. Processing
+  Settings can enable full resolution, which requires more time and memory. Processing
   is strip-based and produces JPEG.
 - Output records the film name, ID, profile revision, slider values and dimensions in
   the JPEG comment and EXIF description, user comment and Windows Comments field.
@@ -40,56 +40,50 @@ problems on the [GitHub issue tracker](https://github.com/muzsielod/Darkroom/iss
    Style yourself; Darkroom does not change them. The built-in looks use Sony Standard
    Creative Style with neutral adjustments and auto white balance as their provisional
    JPEG starting point. Select these manually for the most consistent results.
-3. Choose a film with left/right and press Centre to load it and start watching.
-   Minimize Darkroom, then take JPEG photographs. New photos in DCIM are developed
-   automatically; existing files are ignored at the start of a watch session.
-4. Return to the app to see status or developed photos. To develop existing JPEGs,
-   open the file browser from the home screen, select files and start development.
-   The watcher pauses development while browsing or manually developing, then resumes.
-   Successfully developed selections are removed from its pending queue; unprocessed
-   photos remain pending. Stopping the watcher does not undo camera settings.
+3. Use Left and Right for the brand, then Up and Down for the film. Press Centre
+   to confirm. Darkroom starts watching immediately. Wait for **Watching** on
+   the film menu, then press the shutter to minimize and shoot JPEGs.
+4. **Develop** shows progress or resumes a paused session. **Existing Photos**
+   opens the JPEG browser. New sessions ignore existing files except pending jobs.
+   **View Photos** opens the viewer. **Settings** saves adjustments for this film.
 
 ### Navigation
 
 | Control | Action |
 |---|---|
-| Left / right | Choose a film; switch columns in Options or the file browser |
-| Up / down or wheel | Open Options / file browser on the home screen; move within the focused column elsewhere |
-| Centre / OK | Load a film; activate a button or checkbox; enter or leave slider editing |
-| Delete / Back | Go back; on the home screen choose Exit or Minimize |
-| Shutter half/full press | Minimize Darkroom without stopping an active watcher |
+| Left / Right | Change brand or move between actions and columns |
+| Up / Down | Change film or move within a column |
+| Centre / OK | Confirm a choice, toggle a checkbox or enter and leave slider editing |
+| Delete / Back | Go back. On the picker, choose Exit or Minimize |
+| Shutter half/full press | Minimize and keep an active watcher running |
 
-When editing a slider, use the wheel or left/right to adjust it. Touch and trackball
-navigation are also supported where available. In the photo viewer, left/right on the
-image changes photos; down moves focus to the button row, left/right selects Previous,
-Next, Delete or Back, centre activates the selected button, and up returns focus to the
-image. The viewer shows downsampled previews of DRK JPEGs in DCIM and immediate
-subfolders, newest first; reopen it to refresh.
-The **Delete** button removes the displayed developed DRK JPEG after confirmation; **No**
-is selected by default. It never targets the original camera JPEG. A missing JPEG end
-marker is reported as incomplete, but a marker does not prove a
-photo is undamaged. If Android refuses a deletion, the viewer keeps the photo in its
-list and reports the failure; it does not remove the original camera JPEG. When all detected watched photos have finished, choose **Change
-film** on the watching screen (or press Delete to return to the carousel) and select
-another film without stopping the watcher. Newly detected photos then use that film.
-Pending photos, storage read errors and recovery stops prevent film changes. Detection
-uses polling, so the boundary is when Darkroom detects a JPEG, not the shutter press.
-The watching screen and Options still offer **Stop watching**.
-While watched photos are processing, **Select files** pauses the watcher and opens
-the browser. An active attempt is cancelled at a processing boundary; the original
-remains pending unless it is successfully developed manually. Camera storage is
-still scanned while browsing. Film changes remain blocked while photos are pending,
-storage cannot be read, or recovery is required.
-Leaving the browser in the background resumes the watcher; returning to the browser
-pauses it again.
+Use the wheel or Left and Right to adjust an active slider. Delete in Develop
+pauses processing and returns to the film menu. Delete from the film menu
+stops watching and returns to the picker. Confirm another film to start its
+session. Pending jobs resume with their saved adjustments when you return to
+the original film. The watcher records settings when it detects the JPEG.
+
+**Existing Photos** pauses automatic development while browsing or developing a
+manual selection. Scanning continues. Successfully developed selections leave
+the current film's pending queue. Leaving the browser in the background resumes
+the watcher. Returning to the browser pauses it again.
+
+The viewer shows downsampled previews of DRK JPEGs, newest first. Reopen it to
+refresh. Left and Right change photos. Down shows the toolbar and Up hides it.
+**Remove** asks for confirmation with **Cancel** focused. The camera's Delete
+button goes back. Removal targets only the developed JPEG. A missing JPEG end
+marker signals an incomplete file, but a marker alone cannot prove file integrity.
+
+See [camera controls and A7 checks](docs/frame.md) for the batch test procedure.
+
 
 ### Film adjustments
 
-Options are saved separately for each film. Highlight Tone and Shadow Tone are neutral
+Adjustments are saved separately for each film. Highlight Tone and Shadow Tone are neutral
 at 50. Detail below 50 applies chroma noise reduction; above 50 applies sharpening.
 Grain and halation are off at 0. Contrast and saturation are neutral at 50; B&W films
 remain monochrome. Highlight Rolloff compresses bright tones above 0 but cannot restore
-clipped highlights. The full-resolution choice applies globally; when off, output dimensions are scaled by √0.5 in each direction so total pixel count is halved.
+clipped highlights. The full-resolution choice is saved per film. When off, output dimensions are scaled by √0.5 in each direction so total pixel count is halved.
 Grain combines fine deterministic noise with softly clustered texture, follows a
 small fixed cell size, and is reduced toward deep shadows and bright highlights.
 Conventional black-and-white films also expose a Colour Filter adjustment: Neutral, Yellow,
@@ -110,7 +104,7 @@ revised conventional profiles increment their `profileRevision`, so their saved 
 reset once to the updated defaults on next load; the four spectral profiles keep their
 existing saved settings.
 
-The global **Date and time imprint** option is off by default. When enabled, it burns
+The per-film **Date and time imprint** option is off by default. When enabled, it burns
 an amber, seven-segment `YY-MM-DD HH:mm` timestamp into the lower-right corner of each
 developed JPEG; the original is untouched. It reads EXIF DateTimeOriginal when available,
 falling back to the JPEG's EXIF DateTime. On older Android versions the original-date
@@ -156,11 +150,10 @@ JPEG appears or until an in-progress operation reaches a cancellation point. A c
 out-of-memory or unexpected error stops watching for safety. Failed watched photos
 are reported after up to three attempts, with ten seconds between retries.
 
-During a queued batch the busy screen shows progress and blocks navigation. Delete
-once minimizes after a short delay; press it twice quickly to choose Exit or Resume.
-Exit cancels manual work and stops the watcher; watched pending photos remain in the
-journal. Busy clears after the queued batch ends. An unreadable DCIM is reported after
-30 seconds; unreadable subfolders are logged.
+Open **Develop** to check progress. Press the shutter to minimize and keep working.
+Press Delete to finish the current attempt and pause. On a normal manual pause,
+remaining selections join the film's pending queue. Diagnostic tests have separate
+controls described below. Unreadable camera folders can delay processing.
 
 After an unexpected interruption during watched development, automatic retry is
 blocked and a report shows the last recorded stage and approximate memory use.
@@ -272,7 +265,7 @@ that Sony saw a physical wheel movement or reset its power-saving timer.
 Built-in profiles are in `app/src/main/assets/films`. To add a profile without
 recompiling, place a lowercase `.film` properties file in `Darkroom/films` under the
 external-storage root. Its filename is its ID; an ID matching a built-in replaces it.
-The carousel shows color films first, then black-and-white films. Within each group,
+The picker groups films by brand. Each brand lists colour films first, then monochrome. Within each group,
 films are sorted by `order` (lower first), then by name; custom films default to
 order 100. Built-in ordering is an approximate popularity-based selection, not a
 measured ranking. Built-in IDs are the filenames in the assets folder. Custom files and the `.film` extension
@@ -365,8 +358,7 @@ Four built-in films imitate modified-camera infrared photography, with intention
 renderings: **Full Spectrum** retains visible colour and adds a restrained foliage lift; **IR
 550-665 nm** maps bright foliage to gold and keeps clear sky deep blue; **IR 720 nm** makes
 foliage cream-white while retaining blue sky; and **IR 830-850 nm** produces a high-separation
-monochrome infrared look. The three colour looks follow the other colour films in the carousel;
-IR 830-850 nm follows the black-and-white films.
+monochrome infrared look. Find all four in the Special group.
 
 These are creative looks, not infrared captures. The sensor's own filter removes infrared and
 ultraviolet before a camera JPEG exists, so Darkroom estimates a near-infrared response from

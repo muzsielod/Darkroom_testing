@@ -2,7 +2,6 @@
 package org.darkroom;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.view.KeyEvent;
 import android.view.View;
@@ -12,7 +11,7 @@ import java.io.IOException;
 /** Keep the camera UI responsive while the short-lived worker runs its test. */
 final class CpuTestDialog implements Pipeline.ProfileProgress {
     private final Activity activity;
-    private AlertDialog dialog;
+    private FrameDialog dialog;
     private volatile boolean cancelled;
     private boolean running;
     private String result;
@@ -35,11 +34,13 @@ final class CpuTestDialog implements Pipeline.ProfileProgress {
         running = true;
         cancelled = false;
         result = "Complete. See Darkroom/LOGS.";
-        dialog = new AlertDialog.Builder(activity).setTitle("CPU benchmark")
+        dialog = new FrameDialog.Builder(activity).setTitle("CPU benchmark")
             .setMessage("Starting worker...").setCancelable(false)
             .setNegativeButton("Stop", null).create();
         dialog.setOnKeyListener(new DialogInterface.OnKeyListener() {
             public boolean onKey(DialogInterface d, int code, KeyEvent event) {
+                if (CameraKeys.isShutter(event.getKeyCode(), event.getScanCode()))
+                    return new DialogKeys(activity).onKey(d, event.getKeyCode(), event);
                 int key = CameraKeys.effective(code, event.getScanCode());
                 if (!CameraKeys.isBack(key) && !CameraKeys.isSelect(key)) return false;
                 if (event.getAction() == KeyEvent.ACTION_DOWN) stop();

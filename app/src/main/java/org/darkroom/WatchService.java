@@ -34,6 +34,9 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 public class WatchService extends Service {
     // Simple shared state for the UI (read once a second)
+    static boolean starting; // main thread only
+    private static boolean pauseOnStart;
+    static volatile boolean storageBlocked;
     public static volatile boolean running;
     public static volatile boolean recoveryBlocked;
     public static volatile String status = "";
@@ -83,7 +86,14 @@ public class WatchService extends Service {
     };
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
+        starting = false;
         if (running) return START_STICKY;
+        if (pauseOnStart) {
+            pauseOnStart = false;
+            if (Build.VERSION.SDK_INT >= 26) ForegroundHelper.start(this);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         SonyPowerGuard.restoreNormalIfIdle(this);
         running = true; stop = false; done = 0; percent = 0; last = ""; lastError = ""; info = "";
         active = this;
@@ -104,8 +114,8 @@ public class WatchService extends Service {
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
         status = "Waiting for new photos";
-        journal = new PendingPhotos(this);
         try {
+            journal = new PendingPhotos(this);
             pending.addAll(journal.all());
             pendingCount = pending.size();
         } catch (RuntimeException e) {
@@ -115,7 +125,9 @@ public class WatchService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        scan(true); // everything already on the card is ignored
+        scan(true); // Ignore pre-existing JPEGs unless already journaled.
+        if (!stop) trace("WATCH READY film=" + Prefs.stock(this).id + " baseline=" + seen.size()
+            + " pending=" + pendingCount + " blocked=" + storageBlocked);
         if (stop) return START_NOT_STICKY;
         h.postDelayed(poll, POLL_MS);
         startStyleMonitor();
@@ -215,6 +227,27 @@ public class WatchService extends Service {
         return true;
     }
 
+    // Called on the main thread. Stop polling now, let the current attempt commit.
+    private boolean leaving;
+    static void leaveDevelopment() {
+        WatchService service = active;
+        if (starting) pauseOnStart = true;
+        if (service == null || service.leaving) return;
+        service.leaving = true;
+        service.h.removeCallbacks(service.poll);
+        service.finishPause.run();
+    }
+
+    private final Runnable finishPause = new Runnable() {
+        public void run() {
+            if (stop || active != WatchService.this) return;
+            if (browsePause.pauseIfIdle()) {
+                stop = true;
+                stopSelf();
+            } else h.postDelayed(this, 100);
+        }
+    };
+
     static void pauseForBrowsing() {
         WatchService service = active;
         if (service != null && running && !service.stop) service.browsePause.pause();
@@ -222,7 +255,7 @@ public class WatchService extends Service {
 
     static void resumeAfterBrowsing() {
         WatchService service = active;
-        if (service != null) service.browsePause.resume();
+        if (service != null && !service.leaving) service.browsePause.resume();
     }
 
     static boolean pausedForBrowsing() {
@@ -309,6 +342,7 @@ public class WatchService extends Service {
         unreadableFolders.clear();
         unreadableFolders.addAll(state.unreadable);
         scanFailed = state.failed;
+        storageBlocked = !state.unreadable.isEmpty();
         quiet.scanFinished(state.writing || !state.unreadable.isEmpty(), SystemClock.elapsedRealtime());
         updateStorageWarning(state.unreadable.contains(directories.get(0).getAbsolutePath()));
     }
@@ -391,8 +425,9 @@ public class WatchService extends Service {
                         + " pending=" + pendingCount + "; " + memorySnapshot())) break;
                 long wait = nextPhotoAt - SystemClock.elapsedRealtime();
                 if (wait > 0) {
-                    status = "Pausing before " + f.getName();
+
                     while (wait > 0 && isPending(f)) {
+                        status = "Next photo in " + ((wait + 999)/1000) + "s   " + f.getName();
                         Thread.sleep(Math.min(wait, 250));
                         wait = nextPhotoAt - SystemClock.elapsedRealtime();
                     }
@@ -405,14 +440,15 @@ public class WatchService extends Service {
                 percent = 0;
                 try {
                     final FilmStock jobStock = Prefs.stock(this);
-                    final DevelopSettings jobSettings = Prefs.settings(this, jobStock);
+                    final DevelopSettings jobSettings = journal.settings(f.getAbsolutePath());
+                    if (jobSettings == null) continue;
                     if (watchLog != null && !trace("SETTINGS film=" + jobStock.id
-                            + " resolution=" + (Prefs.fullRes(this) ? "full" : "half")
+                            + " resolution=" + (jobSettings.queuedFull ? "full" : "half")
                             + " contrast=" + jobSettings.contrast + " saturation=" + jobSettings.saturation
                             + " detail=" + jobSettings.detail + " grain=" + jobSettings.grain
                             + " halation=" + jobSettings.halation + " highlightTone=" + jobSettings.highlightTone
                             + " shadowTone=" + jobSettings.shadowTone + " highlightRolloff=" + jobSettings.highlightRolloff
-                            + " imprint=" + Prefs.dateImprint(this))) break;
+                            + " imprint=" + jobSettings.queuedImprint)) break;
                     developQueuedPhoto(f, jobStock, jobSettings);
                 } catch (RuntimeException e) {
                     Log.e("Darkroom", "Failed to develop " + f.getName(), e);
@@ -536,7 +572,7 @@ public class WatchService extends Service {
             sizes.clear();
             modified.clear();
             outstanding = 0;
-            busy = false;
+            if (active == null || active == this) busy = false;
             releaseIfIdle();
         }
         if (journal != null) journal.close();
@@ -547,7 +583,8 @@ public class WatchService extends Service {
         while ((remaining = quiet.remaining(SystemClock.elapsedRealtime())) > 0) {
             if (stop) throw new InterruptedException("Watching stopped");
             if (!isPending(file) || browsePause.interrupted(pauseGeneration)) return;
-            status = "Waiting for camera activity to settle before " + file.getName();
+            status = storageBlocked ? "Waiting for readable camera folders"
+                : "Camera quiet time   " + ((remaining + 999)/1000) + "s   " + file.getName();
             Thread.sleep(Math.min(remaining, 1000));
         }
     }
@@ -564,7 +601,7 @@ public class WatchService extends Service {
                     throw new InterruptedException("Processing paused");
                 MemoryGuard.check(this, file);
                 File output = Pipeline.unusedOutputFor(file);
-                String details = recordAttempt(file, stock);
+                String details = recordAttempt(file, stock, settings);
                 if (watchLog != null && !trace("BEGIN " + details + " attempt=" + attempt
                         + " output=" + output.getAbsolutePath() + "; " + memorySnapshot()))
                     throw new InterruptedException("Diagnostic log failed");
@@ -586,7 +623,7 @@ public class WatchService extends Service {
             private int lastMilestone = -1;
 
             public void onStage(String stage, int pct) {
-                status = "Developing " + file.getName();
+                status = file.getName() + "   " + stage;
                 percent = pct;
                 int milestone = pct / 10;
                 if (milestone != lastMilestone) {
@@ -614,9 +651,9 @@ public class WatchService extends Service {
         }
     }
 
-    private String recordAttempt(File file, FilmStock stock) throws IOException {
+    private String recordAttempt(File file, FilmStock stock, DevelopSettings jobSettings) throws IOException {
         String details = file.getName() + ", film " + stock.id
-                + ", " + (Prefs.fullRes(this) ? "full" : "half") + " resolution";
+                + ", " + (jobSettings.queuedFull ? "full" : "half") + " resolution";
         if (!saveAttempt(details + ", starting; " + memorySnapshot())) {
             throw new IOException("Cannot record processing diagnostic");
         }
@@ -703,6 +740,8 @@ public class WatchService extends Service {
         trace("WATCH STOP requested pending=" + pendingCount);
         stop = true;
         running = false;
+        storageBlocked = false;
+        h.removeCallbacks(finishPause);
         if (active == this) active = null;
         recoveryBlocked = false;
         h.removeCallbacks(poll);

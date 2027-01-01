@@ -4,7 +4,6 @@
 package org.darkroom;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -81,7 +80,10 @@ public class ViewerActivity extends Activity {
         image.setFocusable(true);
         image.setFocusableInTouchMode(true);
         image.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { image.requestFocus(); }
+            public void onClick(View v) {
+                if (title.getVisibility() == View.VISIBLE && displayed != null) chrome(false);
+                else chrome(true);
+            }
         });
         int[] controls = { R.id.viewer_prev, R.id.viewer_next, R.id.viewer_delete, R.id.viewer_back };
         for (int id : controls) {
@@ -219,7 +221,8 @@ public class ViewerActivity extends Activity {
                         }
                         displayed = bitmap;
                         image.setImageBitmap(bitmap);
-                        status.setText((message == null ? "Wheel: previous / next. Use Delete to remove this developed photo." : message)
+                        if (bitmap == null || scanWarning.length() > 0) chrome(true);
+                        status.setText((message == null ? "Wheel  Previous / next     DOWN  Tools     DELETE  Back" : message)
                             + scanWarning);
                     }
                 });
@@ -247,6 +250,14 @@ public class ViewerActivity extends Activity {
     private static final int[] VIEWER_CONTROL_IDS = {
         R.id.viewer_prev, R.id.viewer_next, R.id.viewer_delete, R.id.viewer_back
     };
+
+    private void chrome(boolean show) {
+        int visibility = show ? View.VISIBLE : View.GONE;
+        title.setVisibility(visibility);
+        status.setVisibility(visibility);
+        findViewById(R.id.viewer_tools).setVisibility(visibility);
+        image.requestFocus();
+    }
 
     private boolean hasViewerControlFocus() {
         for (int id : VIEWER_CONTROL_IDS) {
@@ -312,19 +323,19 @@ public class ViewerActivity extends Activity {
             status.setText("Only developed DRK JPEGs can be deleted from this viewer.");
             return;
         }
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("Delete developed photo?")
+        final FrameDialog dialog = new FrameDialog.Builder(this)
+            .setTitle("Remove developed photo?")
             .setMessage("Delete " + target.getName() + "?\n\nThe original camera JPEG is not affected.")
-            .setPositiveButton("Yes", new DialogInterface.OnClickListener() {
+            .setPositiveButton("Remove", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     deleteDevelopedPhoto(target);
                 }
             })
-            .setNegativeButton("No", null)
+            .setNegativeButton("Cancel", null)
             .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             public void onShow(DialogInterface d) {
-                View no = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+                View no = dialog.getButton(FrameDialog.BUTTON_NEGATIVE);
                 if (no != null) {
                     no.setFocusable(true);
                     no.setFocusableInTouchMode(true);
@@ -415,11 +426,14 @@ public class ViewerActivity extends Activity {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean initialPress = down && event.getRepeatCount() == 0;
         if (effectiveKey == KeyEvent.KEYCODE_DPAD_DOWN || effectiveKey == KeyEvent.KEYCODE_PAGE_DOWN) {
-            if (initialPress && !hasViewerControlFocus()) focusFirstViewerControl();
+            if (initialPress && !hasViewerControlFocus()) {
+                chrome(true);
+                focusFirstViewerControl();
+            }
             return true;
         }
         if (effectiveKey == KeyEvent.KEYCODE_DPAD_UP || effectiveKey == KeyEvent.KEYCODE_PAGE_UP) {
-            if (initialPress && hasViewerControlFocus()) image.requestFocus();
+            if (initialPress && displayed != null) chrome(false);
             return true;
         }
         if (CameraKeys.isSelect(effectiveKey)) {

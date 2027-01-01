@@ -64,7 +64,8 @@ final class WorkerClient {
             DevelopSettings settings, Pipeline.Progress progress) throws IOException, InterruptedException {
         if (unsafeToStart) throw new WorkerFailure("Previous worker did not exit; restart the camera before developing");
         Bundle request = WorkerJob.encode(in, out, scratch, film, settings,
-            Prefs.fullRes(context), Prefs.dateImprint(context));
+            settings.queuedFull != null ? settings.queuedFull : Prefs.fullRes(context),
+            settings.queuedImprint != null ? settings.queuedImprint : Prefs.dateImprint(context));
         request.putBoolean("shortPauses", Prefs.shortPauses);
         request.putBoolean("reuseRows", Prefs.reuseRows);
         request.putBoolean("reserved", progress instanceof MemoryProgress);
