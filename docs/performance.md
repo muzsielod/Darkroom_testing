@@ -113,3 +113,10 @@ outputs passed visual review. Each measurement excludes the initial quiet period
 
 Portra preview took 4.044 s and mask generation 2.049 s. Decoder initialization
 took 3.612 s and 3.584 s respectively. Single runs cannot establish small gains.
+
+## Bloom
+
+A7 HALF with Detail 50 on _DSC0306.JPG (logs 29 and 30), excluding the quiet
+period. Portra 400 completed in 49.000 s, including 3.081 s for the region
+preview and 12.959 s for film. Tri-X 400 completed in 33.502 s, including
+4.586 s for film. Both passed visual review. See bloom.md for test details.

@@ -1,11 +1,4 @@
 apply plugin: 'com.android.application'
-// The camera test variant uses a system icon to keep the installation small.
-def testResources = layout.buildDirectory.dir('generated/single-core-res')
-tasks.register('copyTestResources', Sync) {
-    from('src/main/res')
-    exclude '**/darkroom_icon.png'
-    into(testResources)
-}
 def licenseAssets = layout.buildDirectory.dir('generated/license-assets')
 tasks.register('copyLicenseAssets', Copy) {
     from(rootProject.file('LICENSE'))
@@ -16,7 +9,7 @@ android {
     namespace 'org.darkroom'
     compileSdkVersion 33
     defaultConfig {
-        applicationId "org.darkroom.bloomtest"
+        applicationId "org.darkroom"
         minSdkVersion 10      // Sony camera Android (2.3-4.x)
         targetSdkVersion 28   // installs on modern phones; legacy storage access kept
         versionCode 2
@@ -26,9 +19,6 @@ android {
         testImplementation 'junit:junit:4.13.2'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
-    sourceSets.main.res.setSrcDirs([testResources])
     sourceSets.main.assets.srcDir(licenseAssets)
 }
 tasks.named('preBuild').configure { dependsOn tasks.named('copyLicenseAssets') }
-
-tasks.named('preBuild').configure { dependsOn tasks.named('copyTestResources') }
