@@ -15,7 +15,8 @@ final class FilmCardArtwork {
         "colorplus200", "vista100", "hp5plus400", "ultramax400", "cine400d", "ektar100",
         "pro400h", "provia100f", "superia400", "velvia50", "vision250d", "lomo800",
         "kodachrome64", "vista200", "trix400", "fp4plus125", "apx100", "plusx125",
-        "portra160", "portra800", "delta3200", "acros100ii" };
+        "portra160", "portra800", "delta3200", "acros100ii",
+        "f3fsday", "f3fsnight", "f3irdeep", "astia", "classicchrome", "classicneg", "eterna", "bleach", "nostalgicneg", "proneg", "realaace", "vision800t" };
 
     static boolean supports(String art) {
         for (String name : ARTWORK_NAMES) if (name.equals(art)) return true;
@@ -28,7 +29,58 @@ final class FilmCardArtwork {
         canvas.clipRect(left, top, right, bottom);
         canvas.translate(left, top);
         canvas.scale((right - left) / 100f, (bottom - top) / 60f);
-        if ("gold200".equals(art)) {
+        if ("f3fsday".equals(art) || "f3irdeep".equals(art)) {
+            boolean ir = "f3irdeep".equals(art);
+            background(canvas, ir ? 0xFF252930 : 0xFF995992);
+            circle(canvas, ir ? 0xFFEBECE4 : 0xFFFFCFAB, 69, 17, 10);
+            polygon(canvas, ir ? 0xFFB8BBBC : 0xFFEB8BA7, 0,38, 29,10, 52,32, 63,25, 100,43, 0,43);
+            polygon(canvas, ir ? 0xFF797F84 : 0xFFAB355A, 0,42, 18,27, 44,39, 82,22, 100,32, 100,45, 0,45);
+            rect(canvas, ir ? 0xFF41444B : 0xFF61234B,0,45,100,60);
+            int light = ir ? 0xFFFFFDF0 : 0xFFFFA09C;
+            for (int x=4;x<104;x+=11) pine(canvas,light,x,47,14+x%12);
+            rect(canvas,light,59,50,77,52);
+            rect(canvas,light,66,55,73,56);
+        } else if ("f3fsnight".equals(art) || "vision800t".equals(art)) {
+            boolean night = "f3fsnight".equals(art);
+            background(canvas,night ? 0xFF27152F : 0xFF173349);
+            if (night) {
+                for (int x=4;x<100;x+=15) pine(canvas,0xFF9A487D,x,45,22+x%17);
+                pine(canvas,0xFFED91CB,24,49,39);
+                pine(canvas,0xFFE082B5,81,48,31);
+            } else {
+                for (int x=0;x<100;x+=17) {
+                    int y=6+x%23;
+                    rect(canvas,0xFF081827,x,y,x+15,46);
+                    for (int k=y+4;k<40;k+=8) rect(canvas,0xFF69C5D8,x+4,k,x+10,k+3);
+                }
+            }
+            polygon(canvas,0xFFDD8051,45,44,55,44,92,60,8,60);
+            rect(canvas,0xFF160F24,48,12,51,48);
+            circle(canvas,0xFFFFAA51,50,12,8);
+            circle(canvas,0xFFFFF1BC,50,12,4);
+        } else if ("astia".equals(art) || "proneg".equals(art)) {
+            boolean soft = "astia".equals(art);
+            background(canvas,soft ? 0xFFFFCEB4 : 0xFFADABCC);
+            circle(canvas,0xFFFFEBD3,soft ? 29 : 71,18,14);
+            portrait(canvas,0xFF462E41,soft ? 0xFFBD5063 : 0xFF3B5561,0xFFEAA078);
+        } else if ("classicchrome".equals(art) || "classicneg".equals(art) || "realaace".equals(art)) {
+            boolean neg = "classicneg".equals(art), ace = "realaace".equals(art);
+            background(canvas,ace ? 0xFF84CABA : neg ? 0xFF54A5A6 : 0xFF81A2B0);
+            circle(canvas,0xFFFFE7BB,ace ? 28 : 73,16,10);
+            rect(canvas,0xFF364756,0,45,100,60);
+            rect(canvas,neg ? 0xFFD65339 : ace ? 0xFF31705A : 0xFF965146,12,23,66,50);
+            rect(canvas,0xFFFFDDB0,9,21,69,26);
+            rect(canvas,0xFF253644,20,30,40,42);
+            rect(canvas,0xFF253644,48,30,59,50);
+            rect(canvas,0xFFFFDDB0,70,54,93,56);
+        } else if ("eterna".equals(art) || "bleach".equals(art) || "nostalgicneg".equals(art)) {
+            boolean silver = "bleach".equals(art), warm = "nostalgicneg".equals(art);
+            background(canvas,silver ? 0xFFCED3D1 : warm ? 0xFFF4AE61 : 0xFF94B3B5);
+            circle(canvas,0xFFFFF1CB,warm ? 68 : 35,23,14);
+            polygon(canvas,silver ? 0xFF646C70 : warm ? 0xFFB76844 : 0xFF567678,0,24,42,39,74,26,100,33,100,60,0,60);
+            polygon(canvas,0xFF222832,0,39,20,34,73,48,100,39,100,60,0,60);
+            polygon(canvas,0xFFE4CFAB,44,40,48,40,70,60,40,60);
+        } else if ("gold200".equals(art)) {
             background(canvas, 0xFFE8B95B);
             circle(canvas, 0xFFFFE7AA, 69, 24, 16);
             polygon(canvas, 0xFFC67A35, 0, 49, 31, 31, 58, 60, 0, 60);
@@ -220,6 +272,10 @@ final class FilmCardArtwork {
         }
         canvas.restore();
         return true;
+    }
+
+    private void pine(Canvas c, int color, int x, int y, int h) {
+        polygon(c,color,x,y-h,x-h/4,y-h/3,x-h/8,y-h/3,x-h/3,y,x+h/3,y,x+h/8,y-h/3,x+h/4,y-h/3);
     }
 
     private void portrait(Canvas c, int hair, int clothing, int skin) {

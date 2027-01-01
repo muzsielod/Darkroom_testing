@@ -1,5 +1,6 @@
 # Darkroom RGB approximation. Visible-light JPEG input.
-name=Full Spectrum Night (F3)
+artwork=f3fsnight
+name=Full Spectrum Night
 description=Warm lamps and purple foliage under streetlights
 profileRevision=1
 order=32

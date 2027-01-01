@@ -1,0 +1,18 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Reala Ace
+description=Natural colour and crisp midtones
+artwork=realaace
+order=47
+profileRevision=1
+accent=72B795
+contrast=1.07
+sat=0.97
+black=0.009
+highlightRolloff=24
+toneShoulder=0.24
+grain=0
+halation=0
+shadowB=.006
+hueSatYellow=-.03
+hueSatGreen=.035
+satHigh=-.06

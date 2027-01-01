@@ -30,6 +30,8 @@ final class FrameDialog extends Dialog {
         setCancelable(b.cancelable);
         setOnKeyListener(new DialogKeys(b.owner));
         int gap = Math.max(2, (int)(4 * getContext().getResources().getDisplayMetrics().density));
+        int height = getContext().getResources().getDisplayMetrics().heightPixels;
+        if (b.exit) gap = Math.max(2,height/60);
         LinearLayout root = new LinearLayout(getContext());
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(3*gap,2*gap,3*gap,2*gap);
@@ -38,6 +40,10 @@ final class FrameDialog extends Dialog {
         TextView heading = text(b.title,19,0xffffb547);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setPadding(0,0,0,2*gap);
+        if (b.exit) {
+            heading.setGravity(Gravity.CENTER);
+            heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.10f);
+        }
         root.addView(heading,FILL,WRAP);
         list = b.choices != null;
         LinearLayout row = new LinearLayout(getContext());
@@ -48,6 +54,12 @@ final class FrameDialog extends Dialog {
         body.setFocusable(false);
         message = text(b.message,14,0xffeeeeef);
         message.setPadding(0,gap,2*gap,gap);
+        if (b.exit) {
+            body.setFillViewport(true);
+            message.setGravity(Gravity.CENTER);
+            message.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.064f);
+            message.setPadding(0,0,0,0);
+        }
         body.addView(message);
         if (!list || b.message.length() > 0) row.addView(body,list
             ? new LinearLayout.LayoutParams(0,FILL,1)
@@ -79,6 +91,11 @@ final class FrameDialog extends Dialog {
             button.setPadding(2*gap,2*gap,2*gap,2*gap);
             button.setMinHeight(0);
             button.setMinimumHeight(0);
+            if (b.exit) {
+                button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.083f);
+                button.setGravity(Gravity.CENTER);
+                button.setMinimumHeight(height/4);
+            }
             button.setFocusableInTouchMode(true);
             button.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -97,6 +114,11 @@ final class FrameDialog extends Dialog {
             : "Left / Right   Choose     Up / Down   Read     Delete   Back")
             : "Dial   Choose     OK   Select     Delete   Back",11,0xffbec1c5);
         hint.setPadding(0,gap,0,0);
+        if (b.exit) {
+            hint.setText("Dial   Choose      OK   Select      Delete   Back");
+            hint.setGravity(Gravity.CENTER);
+            hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.045f);
+        }
         root.addView(hint,FILL,WRAP);
         setContentView(root);
         getWindow().setLayout(FILL,FILL);
@@ -152,7 +174,8 @@ final class FrameDialog extends Dialog {
         private String title="", message="", positive, negative;
         private String[] choices;
         private int initial;
-        private boolean cancelable=true;
+        private boolean cancelable=true, exit;
+        Builder exitLayout() { exit=true; return this; }
         private DialogInterface.OnClickListener yes,no;
         Builder(Activity owner) { this.owner=owner; }
         Builder setTitle(String value) { title=value; return this; }

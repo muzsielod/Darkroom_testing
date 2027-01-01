@@ -18,7 +18,7 @@ public class FilmProfileCalibrationTest {
     private static final String[] BW_IDS = {
         "acros100ii", "apx100", "delta3200", "fp4plus125", "hp5plus400", "plusx125", "tmax400", "trix400"
     };
-    private static final String[] SPECTRAL_IDS = { "fullspectrum", "ir665", "ir720", "ir850" };
+    private static final String[] SPECTRAL_IDS = { "f3fsday", "f3fsnight", "f3irdeep" };
 
     @Test public void profileRevisionsResetOnlyTheProfilesChangedInPriorityFive() throws Exception {
         for (String id : COLOUR_IDS) {
@@ -44,10 +44,10 @@ public class FilmProfileCalibrationTest {
         }
         for (String id : SPECTRAL_IDS) {
             FilmStock stock = readBuiltIn(id);
-            assertEquals(id, 2, stock.profileRevision);
+            assertEquals(id, 1, stock.profileRevision);
             assertTrue(id + " should use the spectral stage", stock.spectral);
         }
-        assertEquals(30, COLOUR_IDS.length + BW_IDS.length + SPECTRAL_IDS.length);
+        assertEquals(29, COLOUR_IDS.length + BW_IDS.length + SPECTRAL_IDS.length);
     }
 
     @Test public void negativeAndConsumerColourFamiliesHaveOrderedDefaults() throws Exception {

@@ -12,9 +12,9 @@ public class SpectralFilmTest {
 
     @Test public void ordinaryFilmsHaveNoSpectralStage() throws Exception {
         assertFalse(read("name=Plain\ncontrast=1.1\n").spectral);
-        assertFalse(readBuiltIn("portra400").spectral);
-        assertFalse(readBuiltIn("hp5plus400").spectral);
-        assertEquals(50, readBuiltIn("portra400").detail);
+        assertFalse(readProfile("portra400").spectral);
+        assertFalse(readProfile("hp5plus400").spectral);
+        assertEquals(50, readProfile("portra400").detail);
     }
 
     @Test public void infraredKeysParseWithDefaultsAndIdentityRows() throws Exception {
@@ -40,23 +40,23 @@ public class SpectralFilmTest {
         }
     }
 
-    @Test public void builtInInfraredFilmsAreSetUpAsDocumented() throws Exception {
+    @Test public void legacyInfraredFilmsAreSetUpAsDocumented() throws Exception {
         for (String id : IR_IDS) {
-            FilmStock stock = readBuiltIn(id);
+            FilmStock stock = readProfile(id);
             assertTrue(id, stock.spectral);
             assertTrue(id, stock.builtIn);
             assertEquals(id, 35, DevelopSettings.forStock(stock).detail);
         }
-        assertTrue(readBuiltIn("ir850").bw);
-        assertFalse(readBuiltIn("ir720").bw);
-        assertFalse(readBuiltIn("ir665").bw);
-        assertFalse(readBuiltIn("fullspectrum").bw);
-        assertEquals("IR 830-850 nm", readBuiltIn("ir850").name);
+        assertTrue(readProfile("ir850").bw);
+        assertFalse(readProfile("ir720").bw);
+        assertFalse(readProfile("ir665").bw);
+        assertFalse(readProfile("fullspectrum").bw);
+        assertEquals("IR 830-850 nm", readProfile("ir850").name);
     }
 
     @Test public void greysStayGreyFoliageGlowsAndClearSkyDarkens() throws Exception {
         for (String id : IR_IDS) {
-            FilmStock neutral = neutralToneCopyOf(readBuiltIn(id));
+            FilmStock neutral = neutralToneCopyOf(readProfile(id));
             for (int v = 0; v <= 255; v += 15) {
                 int[] out = develop(neutral, 0xff000000 | v << 16 | v << 8 | v);
                 assertEquals(id + " grey " + v, v, out[0] & 255);
@@ -75,7 +75,7 @@ public class SpectralFilmTest {
     }
 
     @Test public void deepInfraredIsMonochromeAndFoliageOutshinesSky() throws Exception {
-        FilmStock stock = readBuiltIn("ir850");
+        FilmStock stock = readProfile("ir850");
         int[] out = develop(stock, 0xff3c642d, 0xff5a8cdc);
         for (int pixel : out) {
             assertEquals((pixel >> 16) & 255, (pixel >> 8) & 255);
@@ -89,19 +89,19 @@ public class SpectralFilmTest {
         int sky = 0xff5a8cdc;        // clear blue sky
         int leafLuma = luma(leaf), skyLuma = luma(sky);
 
-        FilmStock full = neutralToneCopyOf(readBuiltIn("fullspectrum"));
+        FilmStock full = neutralToneCopyOf(readProfile("fullspectrum"));
         int[] fullOut = develop(full, leaf, sky);
         assertTrue("full-spectrum should gently lift foliage", luma(fullOut[0]) > leafLuma + 15);
         assertTrue("full-spectrum should retain a bright blue sky", luma(fullOut[1]) > skyLuma - 25);
         assertTrue("full-spectrum foliage should retain visible green", (fullOut[0] >> 8 & 255) > (fullOut[0] & 255));
 
-        FilmStock aero = neutralToneCopyOf(readBuiltIn("ir665"));
+        FilmStock aero = neutralToneCopyOf(readProfile("ir665"));
         int[] aeroOut = develop(aero, leaf, sky);
         assertTrue("665 nm foliage should be golden", (aeroOut[0] >> 16 & 255) > (aeroOut[0] >> 8 & 255)
                 && (aeroOut[0] >> 8 & 255) > (aeroOut[0] & 255));
         assertTrue("665 nm sky should stay strongly blue", (aeroOut[1] & 255) > (aeroOut[1] >> 16 & 255) * 2);
 
-        FilmStock classic = neutralToneCopyOf(readBuiltIn("ir720"));
+        FilmStock classic = neutralToneCopyOf(readProfile("ir720"));
         int[] classicOut = develop(classic, leaf, sky);
         int leafMax = Math.max(classicOut[0] >> 16 & 255,
                 Math.max(classicOut[0] >> 8 & 255, classicOut[0] & 255));
@@ -112,7 +112,7 @@ public class SpectralFilmTest {
         assertTrue("720 nm sky should remain blue", (classicOut[1] & 255) > (classicOut[1] >> 16 & 255));
         assertTrue("720 nm clear sky should be darker than its source", luma(classicOut[1]) < skyLuma - 45);
 
-        FilmStock deep = neutralToneCopyOf(readBuiltIn("ir850"));
+        FilmStock deep = neutralToneCopyOf(readProfile("ir850"));
         int[] deepOut = develop(deep, leaf, sky);
         for (int pixel : deepOut) {
             assertEquals((pixel >> 16) & 255, (pixel >> 8) & 255);
@@ -122,7 +122,7 @@ public class SpectralFilmTest {
     }
 
     @Test public void warmSkinAndPurpleAreNotMistakenForFoliageOrClearSky() throws Exception {
-        FilmStock stock = neutralToneCopyOf(readBuiltIn("ir720"));
+        FilmStock stock = neutralToneCopyOf(readProfile("ir720"));
         int[] out = develop(stock, 0xff3c642d, 0xffb4826e, 0xff78285a, 0xff5a8cdc, 0xff286496);
         assertTrue("foliage should lift more than skin", luma(out[0]) > luma(out[1]) + 30);
         assertTrue("purple should not be crushed like clear sky", luma(out[2]) > luma(out[3]) + 10);
@@ -130,9 +130,9 @@ public class SpectralFilmTest {
         assertTrue("water should be treated more gently than clear sky", luma(out[4]) > luma(out[3]) + 10);
     }
 
-    @Test public void builtInSpectralMatricesPreserveNeutralsWithoutNegativeChannelWeights() throws Exception {
+    @Test public void legacySpectralMatricesPreserveNeutralsWithoutNegativeChannelWeights() throws Exception {
         for (String id : IR_IDS) {
-            FilmStock stock = readBuiltIn(id);
+            FilmStock stock = readProfile(id);
             for (int row = 0; row < 3; row++) {
                 double sum = 0;
                 for (int column = 0; column < 4; column++) {
@@ -147,7 +147,7 @@ public class SpectralFilmTest {
     }
 
     @Test public void workerSnapshotKeepsInfraredValues() throws Exception {
-        FilmStock source = readBuiltIn("ir720");
+        FilmStock source = readProfile("ir720");
         double[] values = WorkerJob.spectralValues(source);
         assertEquals(15, values.length);
         FilmStock copy = new FilmStock("x", "X", "");
@@ -162,7 +162,7 @@ public class SpectralFilmTest {
     }
 
     @Test public void glowSharpenAndStripsWorkWithTheInfraredStage() throws Exception {
-        FilmStock stock = readBuiltIn("ir850");
+        FilmStock stock = readProfile("ir850");
         DevelopSettings s = DevelopSettings.forStock(stock);
         s.detail = 70;
         s.halation = 10;
@@ -223,9 +223,13 @@ public class SpectralFilmTest {
         return FilmStock.read("custom.film", in, false);
     }
 
-    private static FilmStock readBuiltIn(String id) throws Exception {
+    private static FilmStock readProfile(String id) throws Exception {
         File directory = new File("src/main/assets/films");
         if (!directory.isDirectory()) directory = new File("app/src/main/assets/films");
+        if (java.util.Arrays.asList(IR_IDS).contains(id)) {
+            directory = new File("src/test/resources/legacy");
+            if (!directory.isDirectory()) directory = new File("app/src/test/resources/legacy");
+        }
         FileInputStream in = new FileInputStream(new File(directory, id + ".film"));
         try {
             return FilmStock.read(id + ".film", in, true);

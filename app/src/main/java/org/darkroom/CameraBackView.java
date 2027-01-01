@@ -113,21 +113,21 @@ public class CameraBackView extends View {
             label(c,"DELETE   Change film",.5f,.955f,.042f,.9f,MUTED,false);
             return;
         }
-        label(c,grid.brand(0)+"    "+(grid.row()+1)+" / "+grid.count(),.5f,.063f,.055f,.8f,AMBER,true);
+        label(c,grid.brand(0)+"    "+(grid.row()+1)+" / "+grid.count(),.5f,.044f,.054f,.8f,AMBER,true);
         if (grid.count()>1) {
-            label(c,"▲  "+stocks.get(grid.at(0,-1)).name,.5f,.15f,.045f,.60f,MUTED,false);
-            label(c,"▼  "+stocks.get(grid.at(0,1)).name,.5f,.825f,.045f,.65f,MUTED,false);
+            label(c,"▲  "+stocks.get(grid.at(0,-1)).name,.5f,.112f,.043f,.60f,MUTED,false);
+            label(c,"▼  "+stocks.get(grid.at(0,1)).name,.5f,.84f,.045f,.65f,MUTED,false);
         }
         for (int d=-1; d<=1; d+=2) {
             int side = grid.at(d,0);
             if (side == grid.at(0,0)) continue;
             float x = .50f+d*.345f;
-            card(c,stocks.get(side),x,.38f,.285f,false);
-            label(c,grid.brand(d),x,.56f,.049f,.265f,MUTED,true);
+            card(c,stocks.get(side),x,.38f,.215f,false);
+            label(c,grid.brand(d),x,.525f,.049f,.265f,MUTED,true);
         }
-        card(c,film,.5f,.395f,.46f,true);
-        label(c,film.name,.5f,.66f,.077f,.95f,PAPER,true);
-        label(c,film.description,.5f,.741f,.048f,.95f,MUTED,false);
+        card(c,film,.5f,.385f,.57f,true);
+        label(c,film.name,.5f,.676f,.077f,.95f,PAPER,true);
+        label(c,film.description,.5f,.755f,.048f,.95f,MUTED,false);
         panel(c,w/2,h*.95f,w,h*.11f,PANEL);
         label(c,"◀ ▶  Brand      ▲ ▼  Film      OK  Select",.5f,.947f,.049f,.94f,PAPER,true);
     }

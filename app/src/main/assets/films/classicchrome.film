@@ -1,0 +1,20 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Classic Chrome
+description=Muted reds and cool, deep shadows
+artwork=classicchrome
+order=41
+profileRevision=1
+accent=6C96AD
+contrast=1.09
+sat=0.76
+black=0.012
+highlightRolloff=21
+toneShoulder=0.19
+grain=0
+halation=0
+shadowB=.027
+shadowG=.014
+highR=.009
+hueSatRed=.06
+hueShiftBlue=-5
+hueSatGreen=-.12

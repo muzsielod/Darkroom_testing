@@ -1,0 +1,18 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm ETERNA
+description=Quiet colour and soft cinema contrast
+artwork=eterna
+order=43
+profileRevision=1
+accent=7AACA4
+contrast=0.89
+sat=0.71
+black=0.038
+highlightRolloff=39
+toneShoulder=0.49
+grain=0
+halation=0
+shadowB=.011
+highR=.01
+satHigh=-.12
+hueSatGreen=-.07

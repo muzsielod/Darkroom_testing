@@ -8,6 +8,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class FilmStockParserTest {
+    @Test public void newLooksAreDistinctAndGrouped() throws Exception {
+        int[] source = new int[256];
+        for (int i=0; i<256; i++) source[i] = 0xff000000 | i<<16 | (255-i)<<8 | ((i*7)&255);
+        java.util.Set<Integer> renders = new java.util.HashSet<Integer>();
+        for (String id : new String[]{"f3fsday","f3fsnight","f3irdeep","astia","classicchrome","classicneg","eterna","bleach","nostalgicneg","proneg","realaace","vision800t"}) {
+            FilmStock film = readBuiltIn(id);
+            assertFalse(film.name.contains("(F3)"));
+            assertEquals(id.startsWith("f3") ? "Special" : id.equals("vision800t") ? "Kodak" : "Fujifilm",
+                FilmGrid.brandName(film));
+            assertTrue(id, renders.add(java.util.Arrays.hashCode(develop(film, source))));
+        }
+    }
+
     @Test public void allBuiltInProfilesParse() throws Exception {
         File directory = new File("src/main/assets/films");
         if (!directory.isDirectory()) directory = new File("app/src/main/assets/films");
@@ -22,12 +35,14 @@ public class FilmStockParserTest {
                 assertTrue(stock.builtIn);
                 assertEquals(file.getName().substring(0, file.getName().length() - 5), stock.id);
                 assertFalse(stock.name.isEmpty());
+                assertEquals(stock.id, stock.artwork);
+                assertTrue(stock.id, FilmCardArtwork.supports(stock.artwork));
                 count++;
             } finally {
                 in.close();
             }
         }
-        assertEquals(33, count);
+        assertEquals(38, count);
     }
 
     @Test public void everyBuiltInDevelopsColorInputWithoutCameraLink() throws Exception {
@@ -57,7 +72,7 @@ public class FilmStockParserTest {
             if (!stock.bw) assertTrue(stock.id, colored);
             count++;
         }
-        assertEquals(33, count);
+        assertEquals(38, count);
     }
 
     @Test public void portraitAndMotionPictureProfilesUseRevisedDefaults() throws Exception {

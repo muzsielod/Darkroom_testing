@@ -1,5 +1,6 @@
 # Darkroom RGB approximation. Visible-light JPEG input.
-name=Full Spectrum Day (F3)
+artwork=f3fsday
+name=Full Spectrum Day
 description=Rose foliage, violet skies and deep reds
 profileRevision=1
 order=31

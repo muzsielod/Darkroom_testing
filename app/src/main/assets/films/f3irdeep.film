@@ -1,5 +1,6 @@
 # Darkroom RGB approximation. Visible-light JPEG input.
-name=IR 850 Day (F3)
+artwork=f3irdeep
+name=IR 850 Day
 description=Monochrome with subdued blue and bright foliage
 profileRevision=1
 order=31

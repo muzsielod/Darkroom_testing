@@ -1,0 +1,19 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Astia
+description=Soft skin tones and luminous pastels
+artwork=astia
+order=40
+profileRevision=1
+accent=EA998F
+contrast=0.97
+sat=0.99
+black=0.014
+highlightRolloff=32
+toneShoulder=0.31
+grain=0
+halation=0
+highR=.012
+highB=-.009
+hueSatOrange=-.08
+hueSatGreen=.06
+hueSatBlue=.07

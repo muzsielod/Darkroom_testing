@@ -1,0 +1,21 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Classic Neg
+description=Cyan shadows and warm, punchy reds
+artwork=classicneg
+order=42
+profileRevision=1
+accent=EC7851
+contrast=1.15
+sat=0.88
+black=0.023
+highlightRolloff=26
+toneShoulder=0.23
+grain=0
+halation=0
+shadowG=.032
+shadowB=.036
+highR=.025
+highB=-.024
+hueSatRed=.1
+hueShiftGreen=9
+satShadow=-.12

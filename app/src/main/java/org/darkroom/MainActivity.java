@@ -435,8 +435,8 @@ public class MainActivity extends Activity {
 
     private void confirmExit() {
         activeDialog = new FrameDialog.Builder(this)
-            .setTitle("Leave Darkroom?")
-            .setMessage("Minimize to return to the camera. Exit closes Darkroom.")
+            .exitLayout().setTitle("Leave Darkroom?")
+            .setMessage("Minimize to keep Darkroom running.")
             .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     if (isBusy()) return;
@@ -850,8 +850,8 @@ public class MainActivity extends Activity {
         if (exitDialogShown) return;
         exitDialogShown = true;
         FrameDialog dialog = new FrameDialog.Builder(this)
-            .setTitle("Exit or resume?")
-            .setMessage("Exit stops processing. Watched photos remain pending.")
+            .exitLayout().setTitle("Exit or resume?")
+            .setMessage("Exit stops development. Watched photos stay pending.")
             .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     if (!isBusy()) return;

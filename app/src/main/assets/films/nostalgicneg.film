@@ -1,0 +1,20 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Nostalgic Neg
+description=Amber highlights and rich shadows
+artwork=nostalgicneg
+order=45
+profileRevision=1
+accent=F2AD58
+contrast=1.02
+sat=1.04
+black=0.029
+highlightRolloff=30
+toneShoulder=0.32
+grain=0
+halation=0
+highR=.032
+highG=.009
+highB=-.033
+shadowR=.014
+satShadow=.12
+hueSatOrange=.07

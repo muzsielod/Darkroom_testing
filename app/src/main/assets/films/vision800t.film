@@ -1,0 +1,21 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Kodak Vision3 800T
+description=Cool nights and warm points of light
+artwork=vision800t
+order=48
+profileRevision=1
+accent=E47E55
+contrast=1.04
+sat=0.94
+black=0.021
+highlightRolloff=32
+toneShoulder=0.34
+grain=0
+halation=0.12
+shadowB=.037
+shadowG=.018
+highR=.022
+highB=-.012
+hueSatCyan=.12
+hueSatRed=.06
+halationThreshold=.78

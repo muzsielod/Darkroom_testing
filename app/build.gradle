@@ -16,11 +16,11 @@ android {
     namespace 'org.darkroom'
     compileSdkVersion 33
     defaultConfig {
-        applicationId "org.darkroom.frame3test"
+        applicationId "org.darkroom.frame4test"
         minSdkVersion 10      // Sony camera Android (2.3-4.x)
         targetSdkVersion 28   // installs on modern phones; legacy storage access kept
         versionCode 2
-        versionName "0.3-frame3"
+        versionName "0.3-frame4"
     }
     dependencies {
         testImplementation 'junit:junit:4.13.2'

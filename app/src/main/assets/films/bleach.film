@@ -1,0 +1,18 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Eterna Bleach Bypass
+description=Steel tones and hard contrast
+artwork=bleach
+order=44
+profileRevision=1
+accent=A6B0B4
+contrast=1.23
+sat=0.38
+black=0.008
+highlightRolloff=14
+toneShoulder=0.11
+grain=0
+halation=0
+shadowB=.018
+highB=.007
+satShadow=-.17
+hueSatOrange=.08

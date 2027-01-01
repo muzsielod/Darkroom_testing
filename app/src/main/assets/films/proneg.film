@@ -1,0 +1,18 @@
+# Independent Darkroom interpretation for visible-light JPEGs.
+name=Fujifilm Pro Negative
+description=Gentle portraits with restrained colour
+artwork=proneg
+order=46
+profileRevision=1
+accent=B9A5C9
+contrast=0.94
+sat=0.85
+black=0.019
+highlightRolloff=34
+toneShoulder=0.36
+grain=0
+halation=0
+gammaR=.99
+hueSatOrange=-.06
+hueSatRed=-.05
+satHigh=-.09
