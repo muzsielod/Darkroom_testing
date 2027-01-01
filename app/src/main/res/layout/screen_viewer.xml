@@ -10,7 +10,7 @@
         android:focusableInTouchMode="true" android:nextFocusDown="@id/viewer_prev"/>
     <TextView android:id="@+id/viewer_status" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:textSize="13sp"/>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    <LinearLayout android:id="@+id/viewer_tools" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal">
         <Button android:background="@drawable/frame_button" android:textColor="@color/frame_text"
             android:padding="7dp" android:layout_margin="2dp" android:id="@+id/viewer_prev" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusRight="@id/viewer_next" android:layout_width="0dp" android:layout_weight="1"
@@ -20,7 +20,7 @@
             android:layout_height="wrap_content" android:text="Next"/>
         <Button android:background="@drawable/frame_button" android:textColor="@color/frame_text"
             android:padding="7dp" android:layout_margin="2dp" android:id="@+id/viewer_delete" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusRight="@id/viewer_back" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:text="Delete"/>
+            android:layout_height="wrap_content" android:text="Remove"/>
         <Button android:background="@drawable/frame_button" android:textColor="@color/frame_text"
             android:padding="7dp" android:layout_margin="2dp" android:id="@+id/viewer_back" android:focusable="true" android:focusableInTouchMode="true" android:nextFocusLeft="@id/viewer_delete" android:nextFocusUp="@id/viewer_image" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="Back"/>

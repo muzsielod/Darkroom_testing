@@ -34,6 +34,8 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 public class WatchService extends Service {
     // Simple shared state for the UI (read once a second)
+    static boolean starting; // main thread only
+    private static boolean pauseOnStart;
     public static volatile boolean running;
     public static volatile boolean recoveryBlocked;
     public static volatile String status = "";
@@ -83,7 +85,14 @@ public class WatchService extends Service {
     };
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
+        starting = false;
         if (running) return START_STICKY;
+        if (pauseOnStart) {
+            pauseOnStart = false;
+            if (Build.VERSION.SDK_INT >= 26) ForegroundHelper.start(this);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         SonyPowerGuard.restoreNormalIfIdle(this);
         running = true; stop = false; done = 0; percent = 0; last = ""; lastError = ""; info = "";
         active = this;
@@ -104,8 +113,8 @@ public class WatchService extends Service {
         wakeLock.setReferenceCounted(false);
         wakeLock.acquire();
         status = "Waiting for new photos";
-        journal = new PendingPhotos(this);
         try {
+            journal = new PendingPhotos(this);
             pending.addAll(journal.all());
             pendingCount = pending.size();
         } catch (RuntimeException e) {
@@ -219,6 +228,7 @@ public class WatchService extends Service {
     private boolean leaving;
     static void leaveDevelopment() {
         WatchService service = active;
+        if (starting) pauseOnStart = true;
         if (service == null || service.leaving) return;
         service.leaving = true;
         service.h.removeCallbacks(service.poll);
@@ -557,7 +567,7 @@ public class WatchService extends Service {
             sizes.clear();
             modified.clear();
             outstanding = 0;
-            busy = false;
+            if (active == null || active == this) busy = false;
             releaseIfIdle();
         }
         if (journal != null) journal.close();

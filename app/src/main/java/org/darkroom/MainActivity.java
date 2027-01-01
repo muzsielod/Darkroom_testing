@@ -64,7 +64,6 @@ public class MainActivity extends Activity {
 
     private int screen = HOME;
     private static boolean pausing;
-    private static boolean starting;
     private File root, dir;
     private final List<File> selected = new ArrayList<File>();
     private List<FilmStock> stocks;
@@ -201,10 +200,9 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler();
     private final Runnable refresh = new Runnable() {
         public void run() {
-            if (WatchService.running) starting = false;
             if (pausing) {
                 if (WatchService.running) WatchService.leaveDevelopment();
-                if (queue == null && !WatchService.running && !starting) {
+                if (queue == null && !WatchService.running && !WatchService.starting) {
                     pausing = false;
                     showMenu();
                 } else if (screen == BUSY) updateBusy();
@@ -215,7 +213,7 @@ public class MainActivity extends Activity {
             } else if (screen == BUSY) {
                 clearBusyExit();
                 if (WatchService.running) showWatch(); else showMenu();
-            } else if (screen == WATCH && !WatchService.running && !starting) {
+            } else if (screen == WATCH && !WatchService.running && !WatchService.starting) {
                 showMenu();
                 if (WatchService.lastError.length() > 0)
                     Toast.makeText(MainActivity.this, WatchService.lastError, Toast.LENGTH_LONG).show();
@@ -336,7 +334,7 @@ public class MainActivity extends Activity {
         stock = Prefs.stock(this);
         settings = Prefs.settings(this);
         if (queue != null || diagnosticQueue != null) showBusy();
-        else if (WatchService.running || starting) showWatch();
+        else if (WatchService.running || WatchService.starting) showWatch();
         else showHome();
     }
 
@@ -397,14 +395,9 @@ public class MainActivity extends Activity {
 
     private boolean selectFilm(FilmStock next) {
         try {
-            if (WatchService.running) {
-                if (!WatchService.changeFilm(next)) {
-                    Toast.makeText(this, "Finish pending photos and check camera storage before changing film", Toast.LENGTH_LONG).show();
-                    return false;
-                }
-            } else {
-                Prefs.setStock(this, next.id);
-            }
+            // The journal belongs to one film for the entire service lifetime.
+            if (WatchService.running || WatchService.starting || pausing) return false;
+            Prefs.setStock(this, next.id);
             stock = next;
             settings = Prefs.settings(this, stock);
             return true;
@@ -695,7 +688,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        if ((pausing || (starting && !WatchService.running && screen == WATCH && !isBackKey(effectiveKey(event)))) && !isShutterKey(event)) return true;
+        if ((pausing || (WatchService.starting && screen == WATCH && !isBackKey(effectiveKey(event)))) && !isShutterKey(event)) return true;
         if (isBusy() && isShutterKey(event)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0)
                 minimizeForShutter();
@@ -780,7 +773,7 @@ public class MainActivity extends Activity {
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (event.getAction() == MotionEvent.ACTION_DOWN) resetProcessingIdleTimer();
-        if (pausing || (starting && !WatchService.running && screen == WATCH) || (isBusy() && screen != BUSY)) return true;
+        if (pausing || (WatchService.starting && screen == WATCH) || (isBusy() && screen != BUSY)) return true;
         return super.dispatchTouchEvent(event);
     }
 
@@ -863,11 +856,15 @@ public class MainActivity extends Activity {
         if (showInterruptionIfPresent()) return;
         Prefs.save(this, settings);
         Intent i = new Intent(this, WatchService.class);
-        starting = true;
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-        ui.postDelayed(new Runnable() {
-            public void run() { starting = false; }
-        }, 1500);
+        WatchService.starting = true;
+        try {
+            if ((Build.VERSION.SDK_INT >= 26 ? startForegroundService(i) : startService(i)) == null)
+                throw new IllegalStateException("Development service unavailable");
+        } catch (RuntimeException e) {
+            WatchService.starting = false;
+            Toast.makeText(this, "Cannot start development: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
         showWatch();
     }
 
