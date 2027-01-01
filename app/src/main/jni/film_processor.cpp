@@ -236,13 +236,21 @@ struct FilmStrip {
     // Only the stock colour path has no neighbourhood or extra tone stages.
     // Store its pointwise result in the destination row before applying
     // spatial glow and coordinate-dependent grain to every pixel.
-    void colour_row(const jint *src, jint *dst, const uint32_t *recip) const {
+    template<bool Cache> int colour_row(const jint *src, jint *dst, const uint32_t *recip, int *keys, int *values) const {
         const int mrg = p[18], mgr = p[20], mbg = p[24];
-        int previous = -1, rgb = 0;
+        int previous = -1, rgb = 0, hits = 0;
         for (int x = 0; x < width; ++x) {
             const int pixel = src[x] & 0xffffff;
             if (pixel != previous) {
                 previous = pixel;
+                // Repeated colours in adjacent scanlines share only the point transform.
+                // Always compare all 24 bits before using a cached result.
+                const unsigned slot = (uint32_t(pixel) * 2654435761U) >> 24;
+                if (Cache && keys[slot] == pixel) {
+                    ++hits;
+                    dst[x] = rgb = values[slot];
+                    continue;
+                }
                 int r = pixel >> 16, g = (pixel >> 8) & 255, b = pixel & 255;
                 const int rg = r - g;
                 b = (256 * b + (g - b) * mbg) >> 8;
@@ -250,9 +258,14 @@ struct FilmStrip {
                 g = (256 * g + rg * mgr) >> 8;
                 tone(r, g, b);
                 rgb = hue_response(r, g, b, hueShift, hueSat, recip);
+                if (Cache) {
+                    keys[slot] = pixel;
+                    values[slot] = rgb;
+                }
             }
             dst[x] = rgb;
         }
+        return hits;
     }
 
     enum Mode { General, StockColour, StockMono, StockMonoClean };
@@ -277,6 +290,14 @@ struct FilmStrip {
         const int mediumCell = p[32], mediumSeed = p[33];
         const int glowWidth = p[34], glowHeight = p[35];
 
+        int keys[256], values[256];
+        bool blackIdentity = true, cacheColour = true;
+        if (Colour) {
+            for (int i = 0; i < 256; ++i) {
+                keys[i] = -1;
+                if ((uint8_t)screenLinear[i << 8] != i) blackIdentity = false;
+            }
+        }
         uint32_t recip[256];
         if (hueResponse) {
             for (unsigned d = 3; d <= 255; ++d)
@@ -328,7 +349,14 @@ struct FilmStrip {
 
             const jint *sourceRow = in + ri * width;
             if (Colour) {
-                colour_row(sourceRow, out + j * width, recip);
+                // Sample two rows per strip. Avoid probing for the rest of a
+                // high-entropy strip if fewer than one in eight pixels hit.
+                if (cacheColour) {
+                    int hits = colour_row<true>(sourceRow, out + j * width, recip, keys, values);
+                    if (j == 1 && hits * 8 < width) cacheColour = false;
+                } else {
+                    colour_row<false>(sourceRow, out + j * width, recip, keys, values);
+                }
                 sourceRow = out + j * width;
             }
             int lastLeft = -1, lastRight = -1, uniform = -1;
@@ -415,7 +443,9 @@ struct FilmStrip {
                             right[k] = ((b0 >> shift) & 255) * (256 - wy) + ((d >> shift) & 255) * wy;
                         }
                     }
-                    if (Colour && uniform >= 0) {
+                    if (Colour && uniform == 0 && blackIdentity) {
+                        // The actual profile table proves zero light is an identity.
+                    } else if (Colour && uniform >= 0) {
                         r = (uint8_t)screenLinear[(r << 8) | (uniform >> 16)];
                         g = (uint8_t)screenLinear[(g << 8) | ((uniform >> 8) & 255)];
                         b = (uint8_t)screenLinear[(b << 8) | (uniform & 255)];
@@ -677,10 +707,53 @@ Java_org_darkroom_FilmLook_nativeBlurPreview(JNIEnv *env, jclass,
                 for (int x = 0; x < w; ++x) sums[x] -= row[x];
                 --count;
             }
-            for (int x = 0; x < w; ++x) row[x] = sums[x] / count;
+            // Q32 rounded down underestimates by at most one for our bounded sums.
+            const uint32_t inverse = 0xffffffffU / (unsigned)count;
+            for (int x = 0; x < w; ++x) {
+                int q = (int)(((uint64_t)sums[x] * inverse) >> 32);
+                row[x] = q + (sums[x] - q * count >= count);
+            }
             env->SetIntArrayRegion(pixels, y*w, w, row);
             if (env->ExceptionCheck()) return JNI_FALSE;
         }
+    }
+    return JNI_TRUE;
+}
+
+// Keep JNI transfers bounded even on VMs that copy primitive arrays.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_darkroom_FilmLook_nativeGlowMask(JNIEnv *env, jclass, jintArray pixels,
+        jintArray mask, jintArray linear, jint count, jint low, jint span) {
+    if (!pixels || !mask || !linear || count <= 0 || count > 800 * 800 ||
+        span < 1 || low < 0 || low > 65535 || env->GetArrayLength(linear) < 256 ||
+        env->GetArrayLength(pixels) < count || env->GetArrayLength(mask) < count)
+        return JNI_FALSE;
+    jint lut[256], block[512];
+    env->GetIntArrayRegion(linear, 0, 256, lut);
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    for (int base = 0; base < count; base += 512) {
+        const int n = count - base < 512 ? count - base : 512;
+        env->GetIntArrayRegion(pixels, base, n, block);
+        if (env->ExceptionCheck()) return JNI_FALSE;
+        for (int i = 0; i < n; ++i) {
+            unsigned pixel = block[i];
+            unsigned r = lut[(pixel >> 16) & 255], g = lut[(pixel >> 8) & 255], b = lut[pixel & 255];
+            unsigned peak = r > g ? r : g;
+            if (b > peak) peak = b;
+            unsigned lum = (13933U * r + 46871U * g + 4732U * b + 32768U) >> 16;
+            unsigned signal = (lum * 112 + peak * 144 + 128) >> 8;
+            // Preserve Java int wrap before signed division, including dark inputs.
+            int32_t numerator = (int32_t)((signal - (unsigned)low) * 65535U);
+            int t = numerator > 0 ? numerator / span : 0;
+            if (t > 65535) t = 65535;
+            block[i] = 0;
+            if (!t) continue;
+            uint64_t smooth = ((uint64_t)t * t * (196605 - 2*t) + 2147418112U) / 4294836225U;
+            uint64_t energy = (smooth * signal + 32767) / 65535;
+            block[i] = (jint)((energy * 65280 + 32767) / 65535);
+        }
+        env->SetIntArrayRegion(mask, base, n, block);
+        if (env->ExceptionCheck()) return JNI_FALSE;
     }
     return JNI_TRUE;
 }

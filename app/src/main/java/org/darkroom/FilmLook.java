@@ -382,6 +382,9 @@ public class FilmLook {
         buildGlow(pixels, w, h, true);
     }
 
+    private static native boolean nativeGlowMask(int[] pixels, int[] mask, int[] linear,
+            int count, int low, int span);
+
     private void buildGlow(int[] px, int w, int h, boolean owned) {
         if (glowAmt <= 0 || px == null || w <= 0 || h <= 0 || px.length < w * h) return;
         int count = w * h;
@@ -389,7 +392,15 @@ public class FilmLook {
         int low = Math.max(0, halationThreshold - halationSoftness / 2);
         int high = Math.min(65535, halationThreshold + halationSoftness / 2);
         int span = Math.max(1, high - low);
-        for (int i = 0; i < count; i++) {
+        boolean ready = false;
+        if (nativeAvailable && !spectral) {
+            try {
+                ready = nativeGlowMask(px, mask, SRGB_TO_LINEAR, count, low, span);
+            } catch (UnsatisfiedLinkError legacy) {
+                // Older camera builds use the original Java mask.
+            }
+        }
+        if (!ready) for (int i = 0; i < count; i++) {
             int p = px[i];
             if (spectral) p = spectralPixel(p >> 16 & 255, p >> 8 & 255, p & 255);
             int r = SRGB_TO_LINEAR[p >> 16 & 255];

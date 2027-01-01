@@ -81,8 +81,16 @@ struct Encoder {
             if (!v) { ++run; continue; }
             while (run > 15) { symbol(table + 1, 240); run -= 16; }
             int c = category(v);
-            symbol(table + 1, (run << 4) | c);
-            bits(v < 0 ? v - 1 : v, c);
+            const unsigned entry = tables[(table + 1) * 256 + (run << 4) + c];
+            const int len = entry & 255;
+            const int amplitude = v < 0 ? v - 1 : v;
+            // Up to seven pending bits precede this code in the 32-bit buffer.
+            if (len + c <= 25) {
+                bits(((entry >> 8) << c) | ((unsigned)amplitude & ((1U << c) - 1)), len + c);
+            } else {
+                bits(entry >> 8, len);
+                bits(amplitude, c);
+            }
             run = 0;
         }
         if (run) symbol(table + 1, 0);
@@ -116,6 +124,9 @@ extern "C" JNIEXPORT jint JNICALL Java_org_darkroom_JpegWriter_encodeBand(
         return -1;
     }
     Encoder e = {tables, dst, size, 0, (unsigned)st[0], st[1]};
+    // Build lazily for neutral blocks. Preserve the float rounding of RGB conversion.
+    float neutralY[256];
+    bool neutralReady = false;
     for (int mx = 0; mx < width && e.used <= size; mx += 16) {
         float y[4][64], cb[256], cr[256], chroma[64];
         // Test actual pixels so coloured imprints and transitions keep
@@ -129,13 +140,24 @@ extern "C" JNIEXPORT jint JNICALL Java_org_darkroom_JpegWriter_encodeBand(
                 if ((v ^ (v >> 8)) & 65535U) { gray = false; break; }
             }
         }
-        for (int i = 0; i < 16; ++i) {
+        if (gray) {
+            if (!neutralReady) {
+                for (int v = 0; v < 256; ++v)
+                    neutralY[v] = (0.299f * v + 0.587f * v + 0.114f * v) - 128.f;
+                neutralReady = true;
+            }
+            for (int i = 0; i < 16; ++i) {
+                const jint *row = rgb + i * width + mx;
+                for (int x = 0; x < 16; ++x)
+                    y[(i / 8) * 2 + x / 8][(i % 8) * 8 + x % 8] =
+                        neutralY[row[x < cols ? x : cols - 1] & 255];
+            }
+        } else for (int i = 0; i < 16; ++i) {
             for (int x = 0; x < 16; ++x) {
                 unsigned p = rgb[i * width + (mx + x < width ? mx + x : width - 1)];
                 float r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
                 y[(i / 8) * 2 + x / 8][(i % 8) * 8 + x % 8] =
                     (0.299f * r + 0.587f * g + 0.114f * b) - 128.f;
-                if (gray) continue;
                 cb[i*16+x] = -0.168736f * r - 0.331264f * g + 0.5f * b + 128.f;
                 cr[i*16+x] = 0.5f * r - 0.418688f * g - 0.081312f * b + 128.f;
             }
