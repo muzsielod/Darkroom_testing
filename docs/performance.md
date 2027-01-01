@@ -70,3 +70,17 @@ Single Sony A7 manual runs on _DSC0306.JPG, excluding the initial capture quiet 
 
 These timings are individual observations. Output filenames and grain seeds differed
 between camera runs. Use fixed seeds for pixel and JPEG comparisons on the host.
+
+## Area resize baseline
+
+Area (78adaea) uses integer overlap weights for supported HALF geometries. Pixels near a
+rounding boundary use the original double calculation. Unsupported geometries keep the
+previous kernel. The A7 processed all 62 strips through the optimized path on both runs.
+
+| Film on _DSC0306.JPG | HALF elapsed | Resize | JPEG region decode | Pixel copy |
+|---|---:|---:|---:|---:|
+| Portra 400 | 55.329 s | 6.137 s | 12.718 s | 1.348 s |
+| Tri-X 400 | 38.899 s | 6.208 s | 12.350 s | 1.373 s |
+
+These single runs exclude the initial quiet period. Region decoding and copying are
+included in decode_ms. Logs remain opt-in for the standard Darkroom package.
