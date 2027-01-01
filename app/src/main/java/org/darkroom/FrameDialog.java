@@ -25,7 +25,16 @@ final class FrameDialog extends Dialog {
     private final boolean list;
 
     private FrameDialog(final Builder b) {
-        super(b.owner, android.R.style.Theme_Black_NoTitleBar);
+        super(b.owner, b.exit ? android.R.style.Theme_Dialog : android.R.style.Theme_Black_NoTitleBar);
+        if (b.exit) {
+            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            getWindow().setGravity(Gravity.CENTER);
+            android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+            params.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            params.dimAmount = .62f;
+            getWindow().setAttributes(params);
+        }
         setOwnerActivity(b.owner);
         setCancelable(b.cancelable);
         setOnKeyListener(new DialogKeys(b.owner));
@@ -35,14 +44,20 @@ final class FrameDialog extends Dialog {
         LinearLayout root = new LinearLayout(getContext());
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(3*gap,2*gap,3*gap,2*gap);
-        root.setBackgroundColor(0xff101113);
+        if (b.exit) {
+            android.graphics.drawable.GradientDrawable panel = new android.graphics.drawable.GradientDrawable();
+            panel.setColor(0xff101113);
+            panel.setStroke(Math.max(1,gap/4),0xff55575a);
+            panel.setCornerRadius(2*gap);
+            root.setBackgroundDrawable(panel);
+        } else root.setBackgroundColor(0xff101113);
 
         TextView heading = text(b.title,19,0xffffb547);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setPadding(0,0,0,2*gap);
         if (b.exit) {
             heading.setGravity(Gravity.CENTER);
-            heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.10f);
+            heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.086f);
         }
         root.addView(heading,FILL,WRAP);
         list = b.choices != null;
@@ -57,7 +72,7 @@ final class FrameDialog extends Dialog {
         if (b.exit) {
             body.setFillViewport(true);
             message.setGravity(Gravity.CENTER);
-            message.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.064f);
+            message.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.056f);
             message.setPadding(0,0,0,0);
         }
         body.addView(message);
@@ -92,9 +107,9 @@ final class FrameDialog extends Dialog {
             button.setMinHeight(0);
             button.setMinimumHeight(0);
             if (b.exit) {
-                button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.083f);
+                button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.075f);
                 button.setGravity(Gravity.CENTER);
-                button.setMinimumHeight(height/4);
+                button.setMinimumHeight(height/5);
             }
             button.setFocusableInTouchMode(true);
             button.setOnClickListener(new View.OnClickListener() {
@@ -115,13 +130,16 @@ final class FrameDialog extends Dialog {
             : "Dial   Choose     OK   Select     Delete   Back",11,0xffbec1c5);
         hint.setPadding(0,gap,0,0);
         if (b.exit) {
-            hint.setText("Dial   Choose      OK   Select      Delete   Back");
+            hint.setText("Dial   Choose      OK   Select      Delete   Cancel");
             hint.setGravity(Gravity.CENTER);
             hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,height*.045f);
         }
         root.addView(hint,FILL,WRAP);
         setContentView(root);
-        getWindow().setLayout(FILL,FILL);
+        if (b.exit) {
+            int width = getContext().getResources().getDisplayMetrics().widthPixels;
+            getWindow().setLayout(width*82/100, height*74/100);
+        } else getWindow().setLayout(FILL,FILL);
     }
 
     private TextView text(String value, int size, int color) {

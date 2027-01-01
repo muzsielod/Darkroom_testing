@@ -435,8 +435,8 @@ public class MainActivity extends Activity {
 
     private void confirmExit() {
         activeDialog = new FrameDialog.Builder(this)
-            .exitLayout().setTitle("Leave Darkroom?")
-            .setMessage("Minimize to keep Darkroom running.")
+            .exitLayout().setTitle("Exit Darkroom?")
+            .setMessage("Press the shutter to minimize instead.")
             .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     if (isBusy()) return;
@@ -444,9 +444,7 @@ public class MainActivity extends Activity {
                     finish();
                 }
             })
-            .setNegativeButton("Minimize", new DialogInterface.OnClickListener() {
-                public void onClick(DialogInterface d, int which) { if (!isBusy()) moveTaskToBack(true); }
-            })
+            .setNegativeButton("Cancel", null)
             .show();
     }
 
@@ -850,8 +848,8 @@ public class MainActivity extends Activity {
         if (exitDialogShown) return;
         exitDialogShown = true;
         FrameDialog dialog = new FrameDialog.Builder(this)
-            .exitLayout().setTitle("Exit or resume?")
-            .setMessage("Exit stops development. Watched photos stay pending.")
+            .exitLayout().setTitle("Stop and exit?")
+            .setMessage("Development will stop.\nWatched photos stay pending.")
             .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int which) {
                     if (!isBusy()) return;
@@ -861,7 +859,7 @@ public class MainActivity extends Activity {
                     finish();
                 }
             })
-            .setNegativeButton("Resume", null)
+            .setNegativeButton("Cancel", null)
             .create();
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             public void onDismiss(DialogInterface d) { exitDialogShown = false; busyExitDialog = null; }
