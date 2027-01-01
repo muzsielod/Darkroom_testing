@@ -97,7 +97,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=bloom short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=hybrid short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -473,7 +473,7 @@ public class Pipeline {
             }
         }
         checkCancelled(progress);
-        progress.onStage("Bloom halation mask", 6);
+        progress.onStage("Hybrid halation mask", 6);
         timings.previewMs = SystemClock.elapsedRealtime() - started;
         started = SystemClock.elapsedRealtime();
         look.consumeGlowPreview(pixels, width, height);
