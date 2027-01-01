@@ -51,6 +51,8 @@ public class Pipeline {
         long totalMs, decoderInitMs, decodeMs, resampleMs, halationMs;
         long setupMs, filmMs, jpegEncodeMs, copyMs, pauseMs, resamplePlanMs;
         long nativeValidationMs, regionMs, pixelCopyMs;
+        String streamCheck = "off";
+        int streamBlocks;
         int areaStrips, resizeStrips, decodedRows;
         String resamplerBackend = "not_initialized";
         final long[] nativeResampleNs = new long[PixelResampler.NATIVE_TIMING_COUNT];
@@ -64,6 +66,7 @@ public class Pipeline {
                 + " decode_ms=" + decodeMs
                 + " region_ms=" + regionMs + " pixel_copy_ms=" + pixelCopyMs
                 + " decoded_rows=" + decodedRows + " area_strips=" + areaStrips
+                + " stream_check=" + streamCheck + " stream_blocks=" + streamBlocks
                 + " resize_strips=" + resizeStrips
                 + " native_validation_ms=" + nativeValidationMs
                 + " resample_plan_ms=" + resamplePlanMs
@@ -90,7 +93,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=area short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=stream short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -189,6 +192,7 @@ public class Pipeline {
         // Decode source rows at native resolution. The half-resolution output is exactly
         // half the source pixel count, not half of each dimension (which would be 25%).
         opts.inSampleSize = 1;
+        AlignedRowReader reader = null;
         try {
             PixelSource decoded = new PixelSource() {
                 private final RowWindow window = new RowWindow();
@@ -232,14 +236,40 @@ public class Pipeline {
                 timings.nativeValidationMs = PixelResampler.validationTimeMs();
                 timings.resamplerBackend = PixelResampler.backendName();
                 long planStarted = SystemClock.elapsedRealtime();
-                output = new ResampledPixelSource(decoded,
+                ResampledPixelSource resized = new ResampledPixelSource(decoded,
                     PixelResampler.halfDimension(sourceWidth),
                     PixelResampler.halfDimension(sourceHeight), timings);
                 timings.resamplePlanMs += SystemClock.elapsedRealtime() - planStarted;
+                if (!timings.reuseRows && s.detail == 50 && sourceWidth == 6000 && sourceHeight == 4000) {
+                    reader = new AlignedRowReader(sourceWidth, sourceHeight) {
+                        private Bitmap block;
+                        void open(int top, int rows) throws IOException {
+                            long start = SystemClock.elapsedRealtime();
+                            block = dec.decodeRegion(new Rect(0, top, sourceWidth, top + rows), opts);
+                            timings.regionMs += SystemClock.elapsedRealtime() - start;
+                            if (block == null || block.getWidth() != sourceWidth || block.getHeight() != rows) {
+                                throw new IOException("Invalid aligned JPEG block");
+                            }
+                            timings.decodedRows += rows;
+                        }
+                        void copy(int[] dst, int offset, int first, int count) {
+                            long start = SystemClock.elapsedRealtime();
+                            block.getPixels(dst, offset, sourceWidth, 0, first, sourceWidth, count);
+                            timings.pixelCopyMs += SystemClock.elapsedRealtime() - start;
+                        }
+                        void release() {
+                            if (block != null) block.recycle();
+                            block = null;
+                        }
+                    };
+                    resized.reader = reader;
+                }
+                output = resized;
             }
             developRows(context, src, out, scratchDir, st, s, p, seed, dateImprint,
                 processingPauses(fullRes), output, timings);
         } finally {
+            if (reader != null) reader.close();
             dec.recycle();
         }
     }
@@ -262,6 +292,7 @@ public class Pipeline {
         private final PixelResampler.Plan plan;
         private final ProfileTimings timings;
         private final long[] nativeTimings;
+        private AlignedRowReader reader;
         private int[] sourceRows = new int[0];
 
         ResampledPixelSource(PixelSource source, int width, int height) {
@@ -299,7 +330,19 @@ public class Pipeline {
             if (startup != null) startup.onStage("Source buffer " + neededRows + " rows", 8);
             if (sourceRows.length < neededPixels) sourceRows = new int[neededPixels];
             if (startup != null) startup.onStage("JPEG region decode", 8);
-            source.readRows(sourceTop, neededRows, sourceRows);
+            boolean verify = reader != null && reader.blocks == 0;
+            if (reader == null || verify) source.readRows(sourceTop, neededRows, sourceRows);
+            if (reader != null) {
+                long start = SystemClock.elapsedRealtime();
+                boolean ok = reader.read(sourceTop, neededRows, sourceRows, verify ? pixels : null);
+                timings.decodeMs += SystemClock.elapsedRealtime() - start;
+                timings.streamCheck = reader.status;
+                timings.streamBlocks = reader.blocks;
+                if (!ok) {
+                    reader = null;
+                    if (!verify) source.readRows(sourceTop, neededRows, sourceRows);
+                }
+            }
             if (startup != null) startup.onStage("First resize", 8);
             long resampleStarted = timings == null ? 0 : SystemClock.elapsedRealtime();
             PixelResampler.resampleRows(sourceRows, source.width(), source.height(), sourceTop,
@@ -412,7 +455,7 @@ public class Pipeline {
             preview.recycle();
         }
         checkCancelled(progress);
-        progress.onStage("Area halation mask", 6);
+        progress.onStage("Stream halation mask", 6);
         look.consumeGlowPreview(pixels, width, height);
     }
 
