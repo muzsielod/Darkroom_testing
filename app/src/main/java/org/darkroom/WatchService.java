@@ -436,7 +436,7 @@ public class WatchService extends Service {
                     finishQueuedPhoto();
                     continue;
                 }
-                status = "Developing " + f.getName();
+                status = "Developing...";
                 percent = 0;
                 try {
                     final FilmStock jobStock = Prefs.stock(this);
@@ -623,7 +623,7 @@ public class WatchService extends Service {
             private int lastMilestone = -1;
 
             public void onStage(String stage, int pct) {
-                status = file.getName() + "   " + stage;
+                status = "Developing...";
                 percent = pct;
                 int milestone = pct / 10;
                 if (milestone != lastMilestone) {

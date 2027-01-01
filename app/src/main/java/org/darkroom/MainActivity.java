@@ -63,7 +63,6 @@ public class MainActivity extends Activity {
 
     private int screen = HOME;
     private static boolean pausing, returnToPicker;
-    private String manualStage = "";
     private File root, dir;
     private final List<File> selected = new ArrayList<File>();
     private List<FilmStock> stocks;
@@ -131,7 +130,7 @@ public class MainActivity extends Activity {
 
     private final DiagnosticQueue.Listener diagnosticListener = new DiagnosticQueue.Listener() {
         public void onProgress(int i, int n, String stage, int pct) {
-            manualIndex = i; manualTotal = n; manualPercent = pct; manualStage = stage;
+            manualIndex = i; manualTotal = n; manualPercent = pct;
             if (screen == BUSY) {
                 updateBusy();
             }
@@ -169,7 +168,6 @@ public class MainActivity extends Activity {
     };
     private final DevelopQueue.Listener manualListener = new DevelopQueue.Listener() {
         public void onProgress(int i, int n, String name, String st, int pct) {
-            manualStage = name + "   " + st;
             manualIndex = i + 1;
             manualTotal = n;
             manualPercent = pct;
@@ -834,9 +832,10 @@ public class MainActivity extends Activity {
         int index = manual ? manualIndex : WatchService.busyIndex;
         int total = manual ? manualTotal : WatchService.busyTotal;
         int percent = manual ? manualPercent : WatchService.percent;
-        ((TextView) findViewById(R.id.busy_title)).setText(pausing ? "Pausing after this photo..." : diagnosticQueue != null ? "Running photo test..." : stock.name);
-        ((TextView) findViewById(R.id.busy_status)).setText(manual ? manualStage : WatchService.status);
-        ((TextView) findViewById(R.id.busy_count)).setText(index + "/" + total);
+        ((TextView) findViewById(R.id.busy_title)).setText(pausing ? "Pausing after this photo..." : diagnosticQueue != null ? "Running photo test..." : "Developing...");
+        TextView count = (TextView) findViewById(R.id.busy_count);
+        count.setVisibility(total > 1 ? View.VISIBLE : View.GONE);
+        if (total > 1) count.setText(index + "/" + total);
         ((TextView) findViewById(R.id.busy_percent)).setText(percent + "%");
         ((ProgressBar) findViewById(R.id.busy_bar)).setProgress(percent);
     }
@@ -877,8 +876,7 @@ public class MainActivity extends Activity {
         if (WatchService.recoveryBlocked) return "Interrupted   /   Open Develop";
         if (!WatchService.running) return WatchService.lastError.length() > 0
             ? "Stopped   /   Open Develop" : "Paused   /   Develop to resume";
-        if (WatchService.busy) return WatchService.busyIndex + " / " + WatchService.busyTotal
-            + "     " + WatchService.percent + "%   " + WatchService.status;
+        if (WatchService.busy) return "Developing...   " + WatchService.percent + "%";
         if (WatchService.lastError.length() > 0) return "Check Develop for errors";
         if (WatchService.storageBlocked) return "Waiting for storage";
         if (WatchService.pendingCount > 0) return "Pending   " + WatchService.pendingCount;
@@ -1063,7 +1061,6 @@ public class MainActivity extends Activity {
 
     private void showProgress() {
         if (showInterruptionIfPresent()) return;
-        manualStage = "Preparing selected photos...";
         manualIndex = 1;
         manualTotal = selected.size();
         manualPercent = 0;
@@ -1080,7 +1077,6 @@ public class MainActivity extends Activity {
 
     private void startDiagnostic(List<File> files, FilmStock selectedStock,
             DevelopSettings selectedSettings, boolean repeat, boolean decoderOnly) {
-        manualStage = "Preparing test...";
         manualIndex = 0;
         manualTotal = decoderOnly ? 3 : files.size() * 2;
         manualPercent = 0;

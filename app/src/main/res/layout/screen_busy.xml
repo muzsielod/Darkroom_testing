@@ -3,9 +3,7 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:gravity="center" android:orientation="vertical" android:padding="16dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:id="@+id/busy_title" android:text="Developing photo..." android:textSize="22sp"/>
-    <TextView android:id="@+id/busy_status" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:gravity="center" android:textSize="14sp"/>
+        android:id="@+id/busy_title" android:text="Developing..." android:textSize="22sp"/>
     <TextView android:id="@+id/busy_count" android:layout_width="wrap_content"
         android:layout_height="wrap_content" android:textSize="20sp"/>
     <ProgressBar android:id="@+id/busy_bar" style="?android:attr/progressBarStyleHorizontal"
