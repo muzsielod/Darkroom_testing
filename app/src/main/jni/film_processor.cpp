@@ -142,7 +142,8 @@ static inline int hue_response(int r, int g, int b,
     return low * 0x010101 + adjustedDelta * peak[sector] + rising * ramp[sector];
 }
 static inline int composite_noise(int fine, int medium) {
-    return ((fine * 144 + medium * 48) * 300) >> 16;
+    // Factor 48*300/65536 exactly. Preserve the signed floor shift.
+    return ((fine * 3 + medium) * 225) >> 10;
 }
 static inline void fill_lattice(int *row, int width, int y, int seed) {
     const uint32_t yTerm = (uint32_t)y * NOISE_Y_STEP;
@@ -278,6 +279,9 @@ struct FilmStrip {
         const int mediumCell = p[32], mediumSeed = p[33];
         const int glowWidth = p[34], glowHeight = p[35];
 
+        int scales[256];
+        if (withGrain)
+            for (int i = 0; i < 256; ++i) scales[i] = grainAmt * grainTone[i];
         int keys[256], values[256];
         bool blackIdentity = true, cacheColour = true;
         if (Colour) {
@@ -465,7 +469,7 @@ struct FilmStrip {
                     const int fine = noise_value_from_bases(noiseXTerm,
                         fineNoiseBase, fineNoiseOffsetBase);
                     const int baseNoise = composite_noise(fine, medium);
-                    const int scale = grainAmt * grainTone[luma];
+                    const int scale = scales[luma];
                     const int delta = (baseNoise * scale) >> 16;
                     const int gainIndex = clamp8(delta + 80);
                     if (neutral) {

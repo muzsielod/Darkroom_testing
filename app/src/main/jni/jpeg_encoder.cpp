@@ -127,6 +127,11 @@ extern "C" JNIEXPORT jint JNICALL Java_org_darkroom_JpegWriter_encodeBand(
     // Build lazily for neutral blocks. Preserve the float rounding of RGB conversion.
     float neutralY[256];
     bool neutralReady = false;
+    // Keep the original float products and left-to-right addition order.
+    // Three small tables per band, populated only for colour JPEG blocks.
+    struct Terms { float y, cb, cr; };
+    Terms red[256], green[256], blue[256];
+    bool colourReady = false;
     for (int mx = 0; mx < width && e.used <= size; mx += 16) {
         float y[4][64], cb[256], cr[256], chroma[64];
         // Test actual pixels so coloured imprints and transitions keep
@@ -152,14 +157,24 @@ extern "C" JNIEXPORT jint JNICALL Java_org_darkroom_JpegWriter_encodeBand(
                     y[(i / 8) * 2 + x / 8][(i % 8) * 8 + x % 8] =
                         neutralY[row[x < cols ? x : cols - 1] & 255];
             }
-        } else for (int i = 0; i < 16; ++i) {
-            for (int x = 0; x < 16; ++x) {
-                unsigned p = rgb[i * width + (mx + x < width ? mx + x : width - 1)];
-                float r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
-                y[(i / 8) * 2 + x / 8][(i % 8) * 8 + x % 8] =
-                    (0.299f * r + 0.587f * g + 0.114f * b) - 128.f;
-                cb[i*16+x] = -0.168736f * r - 0.331264f * g + 0.5f * b + 128.f;
-                cr[i*16+x] = 0.5f * r - 0.418688f * g - 0.081312f * b + 128.f;
+        } else {
+            if (!colourReady) {
+                for (int v = 0; v < 256; ++v) {
+                    red[v].y = 0.299f*v; red[v].cb = -0.168736f*v; red[v].cr = 0.5f*v;
+                    green[v].y = 0.587f*v; green[v].cb = 0.331264f*v; green[v].cr = 0.418688f*v;
+                    blue[v].y = 0.114f*v; blue[v].cb = 0.5f*v; blue[v].cr = 0.081312f*v;
+                }
+                colourReady = true;
+            }
+            for (int i = 0; i < 16; ++i) {
+                const jint *row = rgb + i * width + mx;
+                for (int x = 0; x < 16; ++x) {
+                    unsigned p = row[x < cols ? x : cols - 1];
+                    const Terms &r = red[(p>>16)&255], &g = green[(p>>8)&255], &b = blue[p&255];
+                    y[(i/8)*2+x/8][(i%8)*8+x%8] = (r.y + g.y + b.y) - 128.f;
+                    cb[i*16+x] = r.cb - g.cb + b.cb + 128.f;
+                    cr[i*16+x] = r.cr - g.cr - b.cr + 128.f;
+                }
             }
         }
         for (int k = 0; k < 4; ++k) st[2] = e.block(y[k], q, st[2], 0);

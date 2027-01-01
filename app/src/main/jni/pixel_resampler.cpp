@@ -209,7 +209,8 @@ struct AreaAxis {
         scale = output / a;
     }
 };
-struct AreaSpan { unsigned start, w0, w1, w2; };
+// integer_area limits all source coordinates and weight sums to 8192.
+struct AreaSpan { uint16_t start, w0, w1, w2; };
 struct AreaPixel { uint32_t r, g, b; };
 
 static bool area_span(const AreaAxis &axis, int i, AreaSpan &span) {
@@ -294,47 +295,50 @@ static bool integer_area(const jint *src, int top, int rows, jint *dst, int outT
     // 255*divisor + divisor/2 must fit even for an all-white image.
     if (divisor <= 65536U || divisor > 0xffffffU) return false;
     const unsigned reciprocal = (unsigned)((1ULL << 48) / divisor);
-    // Reuse the double ring allocation. Each slot needs 12 instead of 24
-    // bytes per column, and the spare scratch row holds the 16-byte map.
+    // Keep the map and all three RGB rows within a small working set.
+    // The full double buffer remains available for an unsupported overlap.
+    const int tile = 384;
     AreaSpan *map = (AreaSpan*)memory;
-    AreaPixel *ring = (AreaPixel*)(map + x.output);
-    for (int i = 0; i < x.output; ++i)
-        if (!area_span(x, i, map[i])) return false;
-    int cached[3] = {-1,-1,-1};
-    for (int j = outTop; j < outTop+outRows; ++j) {
-        AreaSpan s;
-        if (!area_span(y, j, s) || y.first[j] < top || y.limit[j] > top+rows) return false;
-        const uint64_t start = times ? resampler_monotonic_ns() : 0;
-        const AreaPixel *lines[3] = {0,0,0};
-        for (int sy = y.first[j]; sy < y.limit[j]; ++sy) {
-            const int slot = sy % slots;
-            AreaPixel *line = ring + slot*x.output;
-            if (cached[slot] != sy) {
-                area_horizontal(src + (sy-top)*x.source, map, line, x.output);
-                cached[slot] = sy;
+    for (int base = 0; base < x.output; base += tile) {
+        const int count = x.output-base < tile ? x.output-base : tile;
+        AreaPixel *ring = (AreaPixel*)(map + count);
+        for (int i = 0; i < count; ++i)
+            if (!area_span(x, base+i, map[i])) return false;
+        int cached[3] = {-1,-1,-1};
+        for (int j = outTop; j < outTop+outRows; ++j) {
+            AreaSpan s;
+            if (!area_span(y, j, s) || y.first[j] < top || y.limit[j] > top+rows) return false;
+            const uint64_t start = times ? resampler_monotonic_ns() : 0;
+            const AreaPixel *lines[3] = {0,0,0};
+            for (int sy = y.first[j]; sy < y.limit[j]; ++sy) {
+                const int slot = sy % slots;
+                AreaPixel *line = ring + slot*count;
+                if (cached[slot] != sy) {
+                    area_horizontal(src + (sy-top)*x.source, map, line, count);
+                    cached[slot] = sy;
+                }
+                lines[sy-y.first[j]] = line;
             }
-            lines[sy-y.first[j]] = line;
-        }
-        const uint64_t middle = times ? resampler_monotonic_ns() : 0;
-        for (int i = 0; i < x.output; ++i) {
-            const AreaPixel &a = lines[0][i], &b = lines[1][i];
-            unsigned r = a.r*s.w0 + b.r*s.w1, g = a.g*s.w0 + b.g*s.w1;
-            unsigned bl = a.b*s.w0 + b.b*s.w1;
-            if (s.w2) {
-                const AreaPixel &c = lines[2][i];
-                r += c.r*s.w2; g += c.g*s.w2; bl += c.b*s.w2;
+            const uint64_t middle = times ? resampler_monotonic_ns() : 0;
+            for (int i = 0; i < count; ++i) {
+                const AreaPixel &a = lines[0][i], &b = lines[1][i];
+                unsigned r = a.r*s.w0 + b.r*s.w1, g = a.g*s.w0 + b.g*s.w1;
+                unsigned bl = a.b*s.w0 + b.b*s.w1;
+                if (s.w2) {
+                    const AreaPixel &c = lines[2][i];
+                    r += c.r*s.w2; g += c.g*s.w2; bl += c.b*s.w2;
+                }
+                unsigned check = 0;
+                r = area_channel(r,divisor,reciprocal,check);
+                g = area_channel(g,divisor,reciprocal,check);
+                bl = area_channel(bl,divisor,reciprocal,check);
+                dst[(j-outTop)*x.output+base+i] = check ? reference_pixel(src,top,x,base+i,y,j)
+                               : (jint)(0xff000000U | (r<<16) | (g<<8) | bl);
             }
-            unsigned check = 0;
-            r = area_channel(r,divisor,reciprocal,check);
-            g = area_channel(g,divisor,reciprocal,check);
-            bl = area_channel(bl,divisor,reciprocal,check);
-            dst[i] = check ? reference_pixel(src,top,x,i,y,j)
-                           : (jint)(0xff000000U | (r<<16) | (g<<8) | bl);
-        }
-        dst += x.output;
-        if (times) {
-            times[4] += middle-start;
-            times[6] += resampler_monotonic_ns()-middle;
+            if (times) {
+                times[4] += middle-start;
+                times[6] += resampler_monotonic_ns()-middle;
+            }
         }
     }
     return true;

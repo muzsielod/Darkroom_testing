@@ -29,6 +29,9 @@ import java.util.Locale;
 import java.util.Set;
 
 public class Pipeline {
+    private static native int copyOpaque(Bitmap block, int[] pixels, int offset,
+            int first, int count, int mode);
+
     public static final class MemoryException extends IOException {
         MemoryException(OutOfMemoryError cause) {
             super("Not enough memory to develop this photo", cause);
@@ -54,7 +57,7 @@ public class Pipeline {
         String previewPath = "off";
         long nativeValidationMs, regionMs, pixelCopyMs;
         String streamCheck = "off";
-        int streamBlocks;
+        int streamBlocks, directRows, copyMode;
         int areaStrips, resizeStrips, decodedRows;
         String resamplerBackend = "not_initialized";
         final long[] nativeResampleNs = new long[PixelResampler.NATIVE_TIMING_COUNT];
@@ -67,6 +70,7 @@ public class Pipeline {
                 + " decoder_init_ms=" + decoderInitMs
                 + " decode_ms=" + decodeMs
                 + " region_ms=" + regionMs + " pixel_copy_ms=" + pixelCopyMs
+                + " copy_mode=" + copyMode + " direct_rows=" + directRows
                 + " decoded_rows=" + decodedRows + " area_strips=" + areaStrips
                 + " stream_check=" + streamCheck + " stream_blocks=" + streamBlocks
                 + " resize_strips=" + resizeStrips
@@ -97,7 +101,7 @@ public class Pipeline {
                 + " resampler_backend=" + resamplerBackend
                 + " film_backend=" + FilmLook.processingBackend() + " jpeg_backend=" + jpegBackend
                 + " seed=" + seed + " publish=" + publishMethod
-                + " variant=bloom short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
+                + " variant=swift short_pauses=" + shortPauses + " reuse_rows=" + reuseRows
                 + " reused_rows=" + reusedRows + " active_ms=" + (totalMs - pauseMs);
         }
     }
@@ -258,7 +262,20 @@ public class Pipeline {
                         }
                         void copy(int[] dst, int offset, int first, int count) {
                             long start = SystemClock.elapsedRealtime();
-                            block.getPixels(dst, offset, sourceWidth, 0, first, sourceWidth, count);
+                            if (timings.copyMode >= 0) {
+                                try {
+                                    if (timings.copyMode == 0) {
+                                        System.loadLibrary("darkroom_copy");
+                                        block.getPixels(dst, offset, sourceWidth, 0, first, sourceWidth, 1);
+                                    }
+                                    int mode = copyOpaque(block, dst, offset, first, count, timings.copyMode);
+                                    timings.copyMode = mode == 0 ? -1 : mode;
+                                } catch (LinkageError | RuntimeException unavailable) {
+                                    timings.copyMode = -1;
+                                }
+                            }
+                            if (timings.copyMode > 0) timings.directRows += count;
+                            else block.getPixels(dst, offset, sourceWidth, 0, first, sourceWidth, count);
                             timings.pixelCopyMs += SystemClock.elapsedRealtime() - start;
                         }
                         void release() {
@@ -473,7 +490,7 @@ public class Pipeline {
             }
         }
         checkCancelled(progress);
-        progress.onStage("Bloom halation mask", 6);
+        progress.onStage("Swift halation mask", 6);
         timings.previewMs = SystemClock.elapsedRealtime() - started;
         started = SystemClock.elapsedRealtime();
         look.consumeGlowPreview(pixels, width, height);
