@@ -22,10 +22,10 @@ grain=0.18
 grainSize=1
 halation=0
 mixRG=-0.02
-satShadow=0.05
+satShadow=-0.04
 satHigh=-0.1
 grainColor=0.15
-toneToe=0.010
+toneToe=0.018
 toneShoulder=0.20
 # Film-specific hue response: small local adjustments, not a global saturation shift.
 hueSatRed=0.060
@@ -38,3 +38,4 @@ hueSatPurple=0.040
 hueSatMagenta=0.040
 hueShiftOrange=-1.000
 hueShiftGreen=-1.000
+shadowB=0.004

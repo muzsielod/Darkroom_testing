@@ -18,6 +18,10 @@ public class DevelopSettings {
     /** 0 neutral, 1 yellow, 2 orange, 3 red, 4 green, 5 blue. */
     public int bwFilter = 0;
 
+    int[] values() {
+        return new int[]{highlightTone,shadowTone,grain,detail,halation,contrast,saturation,highlightRolloff,bwFilter};
+    }
+
     void setSliderValue(int index, int value) {
         switch (index) {
             case 0: highlightTone = value; break;

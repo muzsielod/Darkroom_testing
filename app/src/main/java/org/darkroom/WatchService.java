@@ -46,6 +46,7 @@ public class WatchService extends Service {
     public static volatile String diagnostic = "";
     public static volatile String styleWarning = "";
     public static volatile int done, percent, pendingCount;
+    static final BatchEstimate estimate = new BatchEstimate();
     public static volatile int busyIndex, busyTotal;
     public static volatile boolean busy;
     private static volatile WatchService active;
@@ -158,7 +159,7 @@ public class WatchService extends Service {
     }
 
     private void startStyleMonitor() {
-        styleWarning = Prefs.stock(this).bw ? "" : "Checking camera Creative Style...";
+        styleWarning = (Prefs.stock(this).bw && !Prefs.stock(this).spectral) ? "" : "Checking camera Creative Style...";
         styleMonitor = new Thread(new Runnable() {
             public void run() {
                 while (!stop && !Thread.currentThread().isInterrupted()) {
@@ -184,7 +185,7 @@ public class WatchService extends Service {
     private String readStyleWarning(FilmStock stock) {
         int style = CameraStyle.UNKNOWN;
         try {
-            if (!stock.bw) style = CameraStyle.read(CameraStore.open());
+            if (!stock.bw || stock.spectral) style = CameraStyle.read(CameraStore.open());
         } catch (CameraStore.Failure e) {
             Log.w("Darkroom", "Creative Style check failed: " + e.getMessage());
         } catch (RuntimeException e) {
@@ -192,7 +193,7 @@ public class WatchService extends Service {
         } catch (LinkageError e) {
             Log.w("Darkroom", "Creative Style check failed", e);
         }
-        return CameraStyle.warning(stock.bw, style);
+        return CameraStyle.warning(stock.bw && !stock.spectral, style);
     }
 
     private void postStyleWarning(final long revision, final String warning) {
@@ -223,7 +224,7 @@ public class WatchService extends Service {
                 service.styleGuard.notifyAll();
             }
         }
-        styleWarning = stock.bw ? "" : "Checking camera Creative Style...";
+        styleWarning = stock.bw && !stock.spectral ? "" : "Checking camera Creative Style...";
         return true;
     }
 
@@ -390,7 +391,7 @@ public class WatchService extends Service {
             if (length > 0 && !changed && !queued.contains(path)) {
                 seen.add(path);
                 queued.add(path);
-                if (outstanding == 0) { busyIndex = 1; busyTotal = 0; percent = 0; }
+                if (outstanding == 0) { estimate.reset(); busyIndex = 1; busyTotal = 0; percent = 0; }
                 outstanding++;
                 busyTotal++;
                 busy = true;
@@ -425,6 +426,7 @@ public class WatchService extends Service {
                         + " pending=" + pendingCount + "; " + memorySnapshot())) break;
                 long wait = nextPhotoAt - SystemClock.elapsedRealtime();
                 if (wait > 0) {
+                    estimate.delayUntil(nextPhotoAt);
 
                     while (wait > 0 && isPending(f)) {
                         status = "Next photo in " + ((wait + 999)/1000) + "s   " + f.getName();
@@ -490,8 +492,11 @@ public class WatchService extends Service {
             if (!browsePause.startAttempt(pauseGeneration)) continue;
             boolean clearDiagnostic = false;
             try {
+                estimate.started();
+                long attemptStart=SystemClock.elapsedRealtime();
                 File output = developAttempt(file, stock, settings, generation, pauseGeneration, attempt);
                 markPhotoComplete(file);
+                estimate.completed(SystemClock.elapsedRealtime()-attemptStart);
                 done++;
                 last = output.getName();
                 if (watchLog != null)
@@ -583,6 +588,7 @@ public class WatchService extends Service {
         while ((remaining = quiet.remaining(SystemClock.elapsedRealtime())) > 0) {
             if (stop) throw new InterruptedException("Watching stopped");
             if (!isPending(file) || browsePause.interrupted(pauseGeneration)) return;
+            estimate.waitingForCamera();
             status = storageBlocked ? "Waiting for readable camera folders"
                 : "Camera quiet time   " + ((remaining + 999)/1000) + "s   " + file.getName();
             Thread.sleep(Math.min(remaining, 1000));

@@ -52,7 +52,25 @@ public class CameraBackView extends View {
         setFocusableInTouchMode(true);
     }
 
+    private String badges = "";
+
+    private void updateBadges() {
+        FilmStock film=stocks.get(grid.at(0,0));
+        badges=(film.builtIn ? "Built-in" : "SD card")
+            + (Prefs.favourite(getContext(),film) ? "   /   Favourite" : "")
+            + (Prefs.modified(getContext(),film) ? "   /   Edited" : "");
+    }
+
     void mode(boolean actions) {
+        java.util.List<Integer> favourites=new java.util.ArrayList<Integer>();
+        java.util.List<Integer> recent=new java.util.ArrayList<Integer>();
+        for (int i=0;i<stocks.size();i++)
+            if (Prefs.favourite(getContext(),stocks.get(i))) favourites.add(i);
+        for (String id:Prefs.recent(getContext()))
+            for (int i=0;i<stocks.size();i++)
+                if (id.equals(stocks.get(i).id)) { recent.add(i); break; }
+        grid.shortcuts(favourites,recent);
+        updateBadges();
         menu = actions;
         focus = 0;
         invalidate();
@@ -113,14 +131,15 @@ public class CameraBackView extends View {
             label(c,"DELETE   Change film",.5f,.955f,.042f,.9f,MUTED,false);
             return;
         }
-        label(c,grid.brand(0)+"    "+(grid.row()+1)+" / "+grid.count(),.5f,.044f,.054f,.8f,AMBER,true);
+        label(c,grid.brand(0)+"    "+(grid.row()+1)+" / "+grid.count(),.25f,.044f,.054f,.46f,AMBER,true);
+        label(c,badges,.74f,.044f,.043f,.48f,PAPER,true);
         if (grid.count()>1) {
             label(c,"▲  "+stocks.get(grid.at(0,-1)).name,.5f,.112f,.043f,.60f,MUTED,false);
             label(c,"▼  "+stocks.get(grid.at(0,1)).name,.5f,.84f,.045f,.65f,MUTED,false);
         }
         for (int d=-1; d<=1; d+=2) {
             int side = grid.at(d,0);
-            if (side == grid.at(0,0)) continue;
+            if (grid.brand(d).equals(grid.brand(0))) continue;
             float x = .50f+d*.345f;
             card(c,stocks.get(side),x,.38f,.215f,false);
             label(c,grid.brand(d),x,.525f,.049f,.265f,MUTED,true);
@@ -134,7 +153,7 @@ public class CameraBackView extends View {
 
     private void move(int dx, int dy) {
         if (menu) focus = (focus+dx+dy+3)%3;
-        else grid.move(dx,dy);
+        else { grid.move(dx,dy); updateBadges(); }
         invalidate();
     }
 

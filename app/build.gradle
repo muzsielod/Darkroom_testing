@@ -12,8 +12,8 @@ android {
         applicationId "org.darkroom.frame4test"
         minSdkVersion 10      // Sony camera Android (2.3-4.x)
         targetSdkVersion 28   // installs on modern phones; legacy storage access kept
-        versionCode 3
-        versionName "0.3-frame4"
+        versionCode 4
+        versionName "0.4-picker"
     }
     dependencies {
         testImplementation 'junit:junit:4.13.2'

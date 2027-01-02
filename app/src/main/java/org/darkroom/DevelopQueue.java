@@ -81,8 +81,11 @@ public class DevelopQueue extends Thread {
             + " highlightRolloff=" + settings.highlightRolloff);
     }
 
+    final BatchEstimate estimate = new BatchEstimate();
+
     private void waitBetweenPhotos() throws InterruptedException {
         int delay = Prefs.batchDelayMs();
+        estimate.delayUntil(SystemClock.elapsedRealtime()+delay);
         for (int elapsed = 0; elapsed < delay && !cancelled && !pausing; elapsed += 100) {
             Thread.sleep(100);
         }
@@ -146,6 +149,7 @@ public class DevelopQueue extends Thread {
             int i = 0;
             batch: for (; i < n && !cancelled; i++) {
                 if (i > 0) {
+                    reportProgress(i,n,files.get(i).getName(),"Next photo",0);
                     waitBetweenPhotos();
                     if (cancelled) break;
                 }
@@ -155,6 +159,7 @@ public class DevelopQueue extends Thread {
                     while (!cancelled) {
                         long remaining;
                         while (!cancelled && !pausing && (remaining = capture.remaining()) > 0) {
+                            estimate.waitingForCamera();
                             Thread.sleep(Math.min(remaining, 1000));
                         }
                         if (pausing) break batch;
@@ -163,6 +168,7 @@ public class DevelopQueue extends Thread {
                         if (generation < 0) continue;
                         try {
                             final long started = SystemClock.elapsedRealtime();
+                            estimate.started();
                             trace("BEGIN item=" + (idx + 1) + "/" + n + " input=" + f.getAbsolutePath()
                                 + " bytes=" + f.length());
                             synchronized (Pipeline.class) {
@@ -193,6 +199,7 @@ public class DevelopQueue extends Thread {
                                     public boolean isCancelled() { return cancelled || capture.interrupted(generation); }
                                 });
                                 WatchService.manualPhotoCompleted(context, f);
+                                estimate.completed(SystemClock.elapsedRealtime()-started);
                                 trace("SUCCESS input=" + f.getAbsolutePath() + " output=" + output.getAbsolutePath()
                                     + " bytes=" + output.length() + " elapsed_ms=" + (SystemClock.elapsedRealtime() - started));
                             }

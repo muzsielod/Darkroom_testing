@@ -21,9 +21,48 @@ public class Prefs {
     }
 
     static void chooseFilm(Context c, FilmStock film) {
-        if (!sp(c).edit().putString("stock", film.id)
-                .putString("lastFilm." + FilmGrid.brandName(film), film.id).commit())
+        SharedPreferences p = sp(c);
+        SharedPreferences.Editor change = p.edit().putString("stock", film.id)
+                .putString("lastFilm." + FilmGrid.brandName(film), film.id);
+        int slot=0;
+        change.putString("recent." + slot++, film.id);
+        for (String id : recent(c)) {
+            if (slot == 5) break;
+            if (!film.id.equals(id)) change.putString("recent." + slot++, id);
+        }
+        while (slot<5) change.remove("recent." + slot++);
+        if (!change.commit())
             throw new IllegalStateException("Could not save selected film");
+    }
+
+    static java.util.List<String> recent(Context c) {
+        java.util.List<String> result = new java.util.ArrayList<String>();
+        for (int i=0;i<5;i++) {
+            String id = sp(c).getString("recent."+i,null);
+            if (id!=null && !result.contains(id)) result.add(id);
+        }
+        return result;
+    }
+
+    static boolean favourite(Context c, FilmStock f) {
+        return sp(c).getBoolean("favourite."+f.id,false);
+    }
+
+    static boolean favourite(Context c, FilmStock f, boolean enabled) {
+        return sp(c).edit().putBoolean("favourite."+f.id,enabled).commit();
+    }
+
+    static boolean modified(Context c, FilmStock f) {
+        SharedPreferences p=sp(c);
+        String key="film."+f.id+".";
+        if (p.getBoolean(key+"fullres",p.getBoolean("fullres",false))
+                || p.getBoolean(key+"dateImprint",dateImprint(p))) return true;
+        if (p.getInt(key+"profileRevision",0)!=f.profileRevision) return false;
+        return !java.util.Arrays.equals(settings(p,f).values(),DevelopSettings.forStock(f).values());
+    }
+
+    static void reset(Context c,FilmStock f) {
+        saveValues(sp(c),f,DevelopSettings.forStock(f),true);
     }
 
     static boolean remembered(Context c, FilmStock film) {
@@ -61,8 +100,14 @@ public class Prefs {
     }
 
     static synchronized void save(SharedPreferences p, FilmStock stock, DevelopSettings s) {
+        saveValues(p,stock,s,false);
+    }
+
+    private static synchronized void saveValues(SharedPreferences p,FilmStock stock,DevelopSettings s,boolean reset) {
         String prefix = "film." + stock.id + ".";
-        boolean saved = p.edit().putInt(prefix + "profileRevision", stock.profileRevision)
+        SharedPreferences.Editor editor=p.edit();
+        if (reset) editor.putBoolean(prefix+"fullres",false).putBoolean(prefix+"dateImprint",false);
+        boolean saved = editor.putInt(prefix + "profileRevision", stock.profileRevision)
             .putInt(prefix + "highlightTone", s.highlightTone)
             .putInt(prefix + "shadowTone", s.shadowTone).putInt(prefix + "grain", s.grain)
             .putInt(prefix + "detail", s.detail).putInt(prefix + "halation", s.halation)

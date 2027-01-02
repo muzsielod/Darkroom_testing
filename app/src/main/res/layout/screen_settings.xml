@@ -15,33 +15,33 @@
             android:text="UP / DOWN select | CENTER edit | LEFT / RIGHT adjust while editing, or move to actions | DELETE = back"
             android:paddingBottom="4dp"/>
         <TextView android:id="@+id/l0" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s0" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s0" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l1" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s1" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s1" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l2" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s2" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s2" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l3" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s3" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s3" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l4" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s4" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s4" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l5" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s5" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s5" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l6" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s6" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s6" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <TextView android:id="@+id/l7" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-        <SeekBar android:id="@+id/s7" android:layout_width="match_parent" android:layout_height="wrap_content"
+        <org.darkroom.DefaultSeekBar android:id="@+id/s7" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:max="100" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         <LinearLayout android:id="@+id/bw_filter_row" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:orientation="vertical">
             <TextView android:id="@+id/l8" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="15sp"/>
-            <SeekBar android:id="@+id/s8" android:layout_width="match_parent" android:layout_height="wrap_content"
+            <org.darkroom.DefaultSeekBar android:id="@+id/s8" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:max="5" android:minHeight="3dp" android:maxHeight="3dp" android:focusable="true" android:focusableInTouchMode="true"/>
         </LinearLayout>
     </LinearLayout>
@@ -59,6 +59,14 @@
         <CheckBox android:id="@+id/date_imprint" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:focusable="true"
             android:textSize="12sp" android:text="Date and time imprint"/>
+        <CheckBox android:id="@+id/favourite" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:focusable="true"
+            android:textSize="12sp" android:text="Favourite"/>
+        <Button android:id="@+id/reset_film" android:background="@drawable/frame_button"
+            android:textColor="@color/frame_text" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:minHeight="0dp" android:padding="7dp"
+            android:layout_margin="2dp" android:textSize="13sp" android:textStyle="bold"
+            android:text="Reset film" android:focusable="true"/>
     </LinearLayout>
     </ScrollView>
 </LinearLayout>

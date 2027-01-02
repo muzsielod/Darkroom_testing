@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private static final int[] SETTING_CONTROLS = {
         R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8
     };
-    private static final int[] SETTING_ACTIONS = { R.id.back, R.id.fullres, R.id.date_imprint };
+    private static final int[] SETTING_ACTIONS = { R.id.back, R.id.fullres, R.id.date_imprint, R.id.favourite, R.id.reset_film };
     private static final int[] BROWSE_ACTIONS = { R.id.next, R.id.view_photos, R.id.back };
     private static final int[] SLIDER_IDS = { R.id.s0, R.id.s1, R.id.s2, R.id.s3, R.id.s4, R.id.s5, R.id.s6, R.id.s7, R.id.s8 };
     private static final int[] SLIDER_LABEL_IDS = { R.id.l0, R.id.l1, R.id.l2, R.id.l3, R.id.l4, R.id.l5, R.id.l6, R.id.l7, R.id.l8 };
@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
         "Sharpness & Noise Reduction (50 neutral; below = denoise, above = sharpen)",
         "Halation (0 off)",
         "Contrast (50 neutral)",
-        "Saturation (50 neutral; B&W stays B&W)",
+        "Saturation (50 neutral)",
         "Highlight Rolloff (0 off)",
         "B&W Colour Filter"
     };
@@ -480,13 +480,49 @@ public class MainActivity extends Activity {
         lastSettingControl = R.id.s0;
         setContentView(R.layout.screen_settings);
         ((TextView) findViewById(R.id.title)).setText(stock.name + "  /  Settings");
-        int[] values = { settings.highlightTone, settings.shadowTone, settings.grain, settings.detail,
-            settings.halation, settings.contrast, settings.saturation, settings.highlightRolloff, settings.bwFilter };
+        int[] values = settings.values();
+        int[] defaults = DevelopSettings.forStock(stock).values();
+        findViewById(R.id.l6).setVisibility(stock.bw ? View.GONE : View.VISIBLE);
+        findViewById(R.id.s6).setVisibility(stock.bw ? View.GONE : View.VISIBLE);
         boolean showBwFilter = stock.bw && !stock.spectral;
         findViewById(R.id.bw_filter_row).setVisibility(showBwFilter ? View.VISIBLE : View.GONE);
         findViewById(R.id.l8).setVisibility(showBwFilter ? View.VISIBLE : View.GONE);
         findViewById(R.id.s8).setVisibility(showBwFilter ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < SLIDER_IDS.length; i++) bind(i, values[i]);
+        for (int i = 0; i < SLIDER_IDS.length; i++) {
+            bind(i, values[i]);
+            ((DefaultSeekBar)findViewById(SLIDER_IDS[i])).mark(defaults[i]);
+        }
+        CheckBox favourite=(CheckBox)findViewById(R.id.favourite);
+        favourite.setChecked(Prefs.favourite(this,stock));
+        favourite.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton c,boolean v) {
+                if (!Prefs.favourite(MainActivity.this,stock,v)) {
+                    c.setOnCheckedChangeListener(null);
+                    c.setChecked(!v);
+                    c.setOnCheckedChangeListener(this);
+                    Toast.makeText(MainActivity.this,"Could not save favourite",Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        findViewById(R.id.reset_film).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                activeDialog = new FrameDialog.Builder(MainActivity.this).exitLayout()
+                    .setTitle("Reset film?")
+                    .setMessage("Restore sliders, half size and no date imprint?")
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Reset",new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d,int which) {
+                            try {
+                                Prefs.reset(MainActivity.this,stock);
+                                settings=DevelopSettings.forStock(stock);
+                                showSettings();
+                            } catch (IllegalStateException failure) {
+                                Toast.makeText(MainActivity.this,failure.getMessage(),Toast.LENGTH_LONG).show();
+                            }
+                        }
+                    }).show();
+            }
+        });
         bindOutputOptions();
         findViewById(R.id.settings_instructions).setFocusable(false);
         for (int id : SETTING_ACTIONS) findViewById(id).setFocusableInTouchMode(true);
@@ -830,10 +866,14 @@ public class MainActivity extends Activity {
         int index = manual ? manualIndex : WatchService.busyIndex;
         int total = manual ? manualTotal : WatchService.busyTotal;
         int percent = manual ? manualPercent : WatchService.percent;
-        ((TextView) findViewById(R.id.busy_title)).setText(pausing ? "Pausing after this photo..." : diagnosticQueue != null ? "Running photo test..." : "Developing...");
+        BatchEstimate estimate = queue!=null ? queue.estimate : WatchService.estimate;
+        long now=android.os.SystemClock.elapsedRealtime();
+        ((TextView) findViewById(R.id.busy_title)).setText(pausing ? "Pausing after this photo..."
+            : diagnosticQueue != null ? "Running photo test..." : estimate.title(now));
         TextView count = (TextView) findViewById(R.id.busy_count);
         count.setVisibility(total > 1 ? View.VISIBLE : View.GONE);
-        if (total > 1) count.setText(index + "/" + total);
+        if (total > 1) count.setText("Photo " + index + " of " + total +
+            (diagnosticQueue!=null || pausing ? "" : estimate.remaining(now,index,total,percent,Prefs.batchDelayMs())));
         ((TextView) findViewById(R.id.busy_percent)).setText(percent + "%");
         ((ProgressBar) findViewById(R.id.busy_bar)).setProgress(percent);
     }
@@ -949,7 +989,7 @@ public class MainActivity extends Activity {
         String shown = dir.equals(root) ? "DCIM"
             : "DCIM" + dir.getAbsolutePath().substring(root.getAbsolutePath().length());
         ((TextView) findViewById(R.id.path)).setText(shown + "   (" + selected.size() + " selected)"
-            + (!stock.bw && !diagnosticSelection ? "\nColor film needs color source JPEGs." : ""));
+            + ((!stock.bw || stock.spectral) && !diagnosticSelection ? "\nUse a colour source JPEG." : ""));
         browseEntries = PhotoBrowser.entries(dir);
         browseHasUp = !dir.equals(root);
         final ListView list = (ListView) findViewById(R.id.list);

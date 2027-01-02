@@ -7,7 +7,7 @@ import java.util.List;
 /** Stable brand order, preserving catalog order within each column. */
 final class FilmGrid {
     private static final String[] BRANDS = {"Fujifilm", "Kodak", "CineStill", "Ilford",
-        "Agfa", "Lomography", "Special", "Other"};
+        "Agfa", "Lomography", "Special", "Other", "Favourites", "Recent"};
     private final List<List<Integer>> groups = new ArrayList<List<Integer>>();
     private final int[] rows = new int[BRANDS.length];
     private int column;
@@ -22,6 +22,21 @@ final class FilmGrid {
                 rows[b] = groups.get(b).size();
             }
             groups.get(b).add(i);
+        }
+    }
+
+    void shortcuts(List<Integer> favourites, List<Integer> recent) {
+        int selected = at(0,0);
+        int fav = BRANDS.length-2, last = fav+1;
+        groups.set(fav, favourites);
+        groups.set(last, recent);
+        rows[fav] = rows[last] = 0;
+        if (column < fav) return;
+        int index = groups.get(column).indexOf(selected);
+        if (index >= 0) rows[column] = index;
+        else for (int i=0; i<fav; i++) {
+            int original = groups.get(i).indexOf(selected);
+            if (original >= 0) { column=i; rows[i]=original; break; }
         }
     }
 

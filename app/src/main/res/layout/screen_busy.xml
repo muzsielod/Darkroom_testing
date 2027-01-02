@@ -4,12 +4,12 @@
     android:gravity="center" android:orientation="vertical" android:padding="16dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:id="@+id/busy_title" android:text="Developing..." android:textSize="22sp"/>
-    <TextView android:id="@+id/busy_count" android:layout_width="wrap_content"
-        android:layout_height="wrap_content" android:textSize="20sp"/>
-    <ProgressBar android:id="@+id/busy_bar" style="?android:attr/progressBarStyleHorizontal"
+    <ProgressBar android:layout_marginTop="12dp" android:id="@+id/busy_bar" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100"/>
     <TextView android:id="@+id/busy_percent" android:layout_width="wrap_content"
         android:layout_height="wrap_content" android:textSize="18sp"/>
+    <TextView android:textColor="#ffb547" android:layout_marginBottom="4dp" android:id="@+id/busy_count" android:layout_width="wrap_content"
+        android:layout_height="wrap_content" android:textSize="15sp"/>
     <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center">
         <Button android:background="@drawable/frame_button" android:textColor="@color/frame_text"
