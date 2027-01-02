@@ -18,7 +18,10 @@ import java.io.IOException;
 import java.util.NoSuchElementException;
 
 final class WorkerClient {
-    interface MemoryProgress extends Pipeline.ProfileProgress {
+    interface LifecycleProgress extends Pipeline.ProfileProgress {
+        void onWorkerExit(int pid,long bytes);
+    }
+    interface MemoryProgress extends LifecycleProgress {
         void onWorkerMemory(int pid, long bytes, String stage, int percent);
         void onWorkerExit(int pid, long bytes);
     }
@@ -189,8 +192,8 @@ final class WorkerClient {
         String problem = WorkerCompletion.problem(resultReceived, dead, result);
         if (problem != null) throw new WorkerFailure(problem);
         if (callbackFailure != null) throw callbackFailure;
-        if (progress instanceof MemoryProgress)
-            ((MemoryProgress) progress).onWorkerExit(pid, nativeBytes);
+        if (progress instanceof LifecycleProgress)
+            ((LifecycleProgress) progress).onWorkerExit(pid, nativeBytes);
         if (result == WorkerCompletion.CANCELLED || interrupted)
             throw new InterruptedException("Development cancelled");
         if (result == WorkerCompletion.MEMORY) throw new MemoryGuard.LimitException(error);

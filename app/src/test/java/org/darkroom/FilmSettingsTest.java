@@ -270,7 +270,23 @@ public class FilmSettingsTest {
         assertEquals(4, Prefs.settings(prefs, trix).bwFilter);
     }
 
-    private static SharedPreferences preferences() {
+    @Test public void failedCommitRestoresOldSettingsInMemory() {
+        boolean[] fail={false};
+        SharedPreferences prefs=preferences(fail);
+        FilmStock film=new FilmStock("test","Test","");
+        DevelopSettings settings=Prefs.settings(prefs,film);
+        settings.contrast=83;
+        fail[0]=true;
+        try {
+            Prefs.save(prefs,film,settings);
+            fail("Expected save error");
+        } catch (IllegalStateException expected) {}
+        assertEquals(50,Prefs.settings(prefs,film).contrast);
+    }
+
+    private static SharedPreferences preferences() { return preferences(new boolean[]{false}); }
+
+    private static SharedPreferences preferences(final boolean[] shouldFail) {
         final Map<String, Integer> data = new HashMap<String, Integer>();
         final Map<String, Integer> pending = new HashMap<String, Integer>();
         final SharedPreferences.Editor editor = (SharedPreferences.Editor) Proxy.newProxyInstance(
@@ -284,6 +300,7 @@ public class FilmSettingsTest {
                         if ("commit".equals(method.getName())) {
                             data.putAll(pending);
                             pending.clear();
+                            if (shouldFail[0]) { shouldFail[0]=false; return false; }
                             return true;
                         }
                         throw new UnsupportedOperationException(method.getName());
@@ -293,6 +310,7 @@ public class FilmSettingsTest {
                 new Class<?>[] { SharedPreferences.class }, new InvocationHandler() {
                     public Object invoke(Object proxy, Method method, Object[] args) {
                         if ("edit".equals(method.getName())) return editor;
+                        if ("getAll".equals(method.getName())) return new HashMap<String,Integer>(data);
                         if ("getInt".equals(method.getName())) {
                             Integer value = data.get((String) args[0]);
                             return value != null ? value : args[1];

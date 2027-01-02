@@ -17,7 +17,7 @@ import java.util.Set;
 /** Watches for new JPEGs during manual development without adding them to the batch. */
 final class ManualCaptureMonitor extends Thread {
     private final CaptureQuietPeriod quiet = new CaptureQuietPeriod(15000, SystemClock.elapsedRealtime());
-    private final Map<String, String> known = new HashMap<String, String>();
+    private final Map<String, CaptureFileState> known = new HashMap<String, CaptureFileState>();
     private final Set<String> active = new HashSet<String>();
     private volatile boolean stopped;
 
@@ -73,18 +73,23 @@ final class ManualCaptureMonitor extends Thread {
             String name = file.getName().toLowerCase(java.util.Locale.US);
             if (!file.isFile() || Pipeline.isOutputName(name) || !Pipeline.hasJpegExtension(name)) continue;
             String path = file.getAbsolutePath();
-            String signature = file.length() + ":" + file.lastModified();
-            String previous = known.put(path, signature);
+            long now=SystemClock.elapsedRealtime();
+            CaptureFileState state=known.get(path);
+            if (state==null) { state=new CaptureFileState(); known.put(path,state); }
+            boolean changed=state.observe(file.length(),file.lastModified(),now);
             if (baseline) continue;
-            if (previous == null || !previous.equals(signature)) {
-                quiet.activity(SystemClock.elapsedRealtime());
+            if (changed) {
+                quiet.activity(now);
                 active.add(path);
-                writing = true;
             }
             if (active.contains(path)) {
                 observed.add(path);
-                if (file.length() <= 0) writing = true;
-                else if (previous != null && previous.equals(signature)) active.remove(path);
+                if (!changed && state.needsCheck()) state.checked(CaptureFileState.complete(file));
+                if (changed || state.writing(now)) writing=true;
+                else {
+                    if (state.newlyDeferred(now)) Log.w("Darkroom","Deferred incomplete JPEG "+path);
+                    active.remove(path);
+                }
             }
         }
         return writing;

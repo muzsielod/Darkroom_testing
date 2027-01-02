@@ -49,7 +49,8 @@ public class Prefs {
     }
 
     static boolean favourite(Context c, FilmStock f, boolean enabled) {
-        return sp(c).edit().putBoolean("favourite."+f.id,enabled).commit();
+        try { saveBoolean(sp(c),"favourite."+f.id,enabled,favourite(c,f),"favourite"); return true; }
+        catch (IllegalStateException failure) { return false; }
     }
 
     static boolean modified(Context c, FilmStock f) {
@@ -105,6 +106,7 @@ public class Prefs {
 
     private static synchronized void saveValues(SharedPreferences p,FilmStock stock,DevelopSettings s,boolean reset) {
         String prefix = "film." + stock.id + ".";
+        java.util.Map<String,?> previous=p.getAll();
         SharedPreferences.Editor editor=p.edit();
         if (reset) editor.putBoolean(prefix+"fullres",false).putBoolean(prefix+"dateImprint",false);
         boolean saved = editor.putInt(prefix + "profileRevision", stock.profileRevision)
@@ -114,7 +116,19 @@ public class Prefs {
             .putInt(prefix + "contrast", s.contrast).putInt(prefix + "saturation", s.saturation)
             .putInt(prefix + "highlightRolloff", s.highlightRolloff)
             .putInt(prefix + "bwFilter", Math.max(0, Math.min(5, s.bwFilter))).commit();
-        if (!saved) throw new IllegalStateException("Could not save film settings for " + stock.id);
+        if (!saved) {
+            SharedPreferences.Editor restore=p.edit();
+            for (String name : new String[]{"profileRevision","highlightTone","shadowTone","grain","detail",
+                    "halation","contrast","saturation","highlightRolloff","bwFilter","fullres","dateImprint"}) {
+                String key=prefix+name;
+                Object value=previous.get(key);
+                if (value instanceof Integer) restore.putInt(key,(Integer)value);
+                else if (value instanceof Boolean) restore.putBoolean(key,(Boolean)value);
+                else restore.remove(key);
+            }
+            restore.commit();
+            throw new IllegalStateException("Could not save film settings for " + stock.id);
+        }
     }
 
     // Session only. Restarting the process restores the conservative timing.
@@ -126,7 +140,16 @@ public class Prefs {
         return "film." + stock(c).id + "." + key;
     }
     public static boolean fullRes(Context c) { return sp(c).getBoolean(outputKey(c,"fullres"), sp(c).getBoolean("fullres",false)); }
-    public static void setFullRes(Context c, boolean v) { sp(c).edit().putBoolean(outputKey(c,"fullres"), v).commit(); }
+    public static void setFullRes(Context c, boolean v) {
+        saveBoolean(sp(c),outputKey(c,"fullres"),v,fullRes(c),"resolution");
+    }
+
+    private static void saveBoolean(SharedPreferences p,String key,boolean value,boolean previous,String label) {
+        if (!p.edit().putBoolean(key,value).commit()) {
+            p.edit().putBoolean(key,previous).commit();
+            throw new IllegalStateException("Could not save "+label+"; previous setting restored in memory.");
+        }
+    }
     public static boolean dateImprint(Context c) { return sp(c).getBoolean(outputKey(c,"dateImprint"), dateImprint(sp(c))); }
     static boolean dateImprint(SharedPreferences p) { return p.getBoolean("dateImprint", false); }
     public static boolean diagnosticLogging(Context c) { return sp(c).getBoolean("diagnosticLogging", false); }
@@ -135,8 +158,6 @@ public class Prefs {
             throw new IllegalStateException("Could not save diagnostic logging preference");
     }
     public static void setDateImprint(Context c, boolean v) {
-        if (!sp(c).edit().putBoolean(outputKey(c,"dateImprint"), v).commit()) {
-            throw new IllegalStateException("Could not save date imprint preference");
-        }
+        saveBoolean(sp(c),outputKey(c,"dateImprint"),v,dateImprint(c),"date imprint");
     }
 }

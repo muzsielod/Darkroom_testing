@@ -77,14 +77,43 @@ public class WatchService extends Service {
     private Thread styleMonitor;
     private PendingPhotos journal;
     private volatile DiagnosticLog watchLog;
-    private boolean scanFailed;
 
-    private final Runnable poll = new Runnable() {
-        public void run() {
-            scan(false);
-            if (!stop) h.postDelayed(this, POLL_MS);
-        }
-    };
+
+    private Thread scanner;
+    private volatile boolean leaving;
+    private final Map<String,CaptureFileState> captures = new HashMap<String,CaptureFileState>();
+
+    private void startScanner() {
+        scanner = new Thread(new Runnable() {
+            public void run() {
+                try {
+                    scan(true);
+                    if (!stop && !leaving && !busy) status="Waiting for new photos";
+                    if (!stop && !leaving) trace("WATCH READY film=" + Prefs.stock(WatchService.this).id
+                        + " baseline=" + seen.size() + " pending=" + pendingCount);
+                    while (!stop && !leaving) {
+                        Thread.sleep(POLL_MS);
+                        if (!stop && !leaving) scan(false);
+                    }
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException failure) {
+                    if (!stop && !leaving) {
+                        Log.e("Darkroom","Photo scan failed",failure);
+                        lastError="Photo scan failed: "+failure.getMessage();
+                        trace("FAIL SCAN "+failure);
+                        stop=true;
+                        stopSelf();
+                    }
+                }
+            }
+        }, "darkroom-sd-scan");
+        scanner.start();
+    }
+
+    private void stopScanner() {
+        if (scanner!=null) scanner.interrupt();
+    }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         starting = false;
@@ -126,11 +155,8 @@ public class WatchService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        scan(true); // Ignore pre-existing JPEGs unless already journaled.
-        if (!stop) trace("WATCH READY film=" + Prefs.stock(this).id + " baseline=" + seen.size()
-            + " pending=" + pendingCount + " blocked=" + storageBlocked);
-        if (stop) return START_NOT_STICKY;
-        h.postDelayed(poll, POLL_MS);
+        status = "Scanning camera storage...";
+        startScanner();
         startStyleMonitor();
         worker = new Thread(new Runnable() { public void run() { work(); } });
         worker.start();
@@ -210,32 +236,13 @@ public class WatchService extends Service {
         });
     }
 
-    /** Called on the service/UI thread, so scanning and changing the selection are serialized. */
-    static boolean changeFilm(FilmStock stock) {
-        WatchService service = active;
-        if (service == null || !running || recoveryBlocked || service.stop) return false;
-        service.scan(false);
-        synchronized (service.wakeGuard) {
-            if (!FilmChangeGuard.canChange(running, service.stop, recoveryBlocked,
-                    service.pending.size(), service.outstanding, service.scanFailed)) return false;
-            Prefs.setStock(service, stock.id);
-            synchronized (service.styleGuard) {
-                service.styleRevision++;
-                service.styleGuard.notifyAll();
-            }
-        }
-        styleWarning = stock.bw && !stock.spectral ? "" : "Checking camera Creative Style...";
-        return true;
-    }
-
     // Called on the main thread. Stop polling now, let the current attempt commit.
-    private boolean leaving;
     static void leaveDevelopment() {
         WatchService service = active;
         if (starting) pauseOnStart = true;
         if (service == null || service.leaving) return;
         service.leaving = true;
-        service.h.removeCallbacks(service.poll);
+        service.stopScanner();
         service.finishPause.run();
     }
 
@@ -315,7 +322,7 @@ public class WatchService extends Service {
         final Set<String> unreadable = new HashSet<String>();
         final Set<String> observed = new HashSet<String>();
         boolean writing;
-        boolean failed;
+        int deferred;
     }
 
     private void scan(boolean baseline) {
@@ -326,7 +333,7 @@ public class WatchService extends Service {
             if (files == null) {
                 String path = directory.getAbsolutePath();
                 state.unreadable.add(path);
-                state.failed = true;
+
                 if (!unreadableFolders.contains(path)) {
                     Log.w("Darkroom", "Cannot read photo folder: " + path);
                     trace("WARNING Cannot read photo folder: " + path);
@@ -336,23 +343,26 @@ public class WatchService extends Service {
             for (File file : files) if (!scanFile(file, baseline, state)) return;
         }
         synchronized (wakeGuard) {
+            if (stop || leaving) return;
+            captures.keySet().retainAll(state.observed);
             sizes.keySet().retainAll(state.observed);
             modified.keySet().retainAll(state.observed);
             releaseIfIdle();
-        }
-        unreadableFolders.clear();
+            unreadableFolders.clear();
         unreadableFolders.addAll(state.unreadable);
-        scanFailed = state.failed;
+
         storageBlocked = !state.unreadable.isEmpty();
         quiet.scanFinished(state.writing || !state.unreadable.isEmpty(), SystemClock.elapsedRealtime());
         updateStorageWarning(state.unreadable.contains(directories.get(0).getAbsolutePath()));
+            if (state.deferred>0 && !storageBlocked) info=state.deferred+" incomplete JPEG(s) waiting for changes";
+        }
     }
 
     private boolean scanFile(File file, boolean baseline, ScanState state) {
         if (!file.isFile() || !wanted(file.getName())) return true;
         String path = file.getAbsolutePath();
         synchronized (wakeGuard) {
-            if (stop || (seen.contains(path) && !pending.contains(path))) return true;
+            if (stop || leaving || (seen.contains(path) && !pending.contains(path))) return true;
             if (baseline && !pending.contains(path)) {
                 seen.add(path);
                 return true;
@@ -366,29 +376,38 @@ public class WatchService extends Service {
                     if (!trace("DETECTED " + path + " bytes=" + file.length()
                             + " pending=" + pendingCount)) return false;
                 } catch (RuntimeException e) {
-                    state.failed = true;
+    
                     Log.e("Darkroom", "Cannot save pending photo " + path, e);
                     lastError = "Cannot save pending photo " + file.getName() + ": " + e.getMessage();
                     trace("FAIL Cannot save pending photo " + path + " " + e.toString());
-                    return true;
+                    quiet.scanFinished(true,SystemClock.elapsedRealtime());
+                    stop=true;
+                    stopSelf();
+                    return false;
                 }
             }
         }
-        long length = file.length();
+        long length = file.length(), stamp=file.lastModified(), now=SystemClock.elapsedRealtime();
         state.observed.add(path);
+        CaptureFileState capture=captures.get(path);
+        if (capture==null) { capture=new CaptureFileState(); captures.put(path,capture); }
+        boolean changed=capture.observe(length,stamp,now);
+        if (changed) quiet.activity(now);
+        boolean alreadyQueued;
+        synchronized (wakeGuard) { alreadyQueued=queued.contains(path); }
+        if (!changed && (!alreadyQueued || capture.needsCheck()))
+            capture.checked(CaptureFileState.complete(file));
+        if (changed || capture.writing(now)) state.writing=true;
+        if (!capture.ready() && !capture.writing(now)) {
+            state.deferred++;
+            if (capture.newlyDeferred(now)) trace("DEFER INCOMPLETE "+path+" bytes="+length);
+        }
         synchronized (wakeGuard) {
-            if (stop) return true;
+            if (stop || leaving || !pending.contains(path)) return true;
             if (!wakeLock.isHeld()) wakeLock.acquire();
-            Long previousSize = sizes.get(path);
-            long modificationTime = file.lastModified();
-            Long previousTime = modified.get(path);
-            boolean changed = previousSize == null || previousSize.longValue() != length
-                    || previousTime == null || previousTime.longValue() != modificationTime;
-            if (changed) quiet.activity(SystemClock.elapsedRealtime());
-            sizes.put(path, Long.valueOf(length));
-            modified.put(path, Long.valueOf(modificationTime));
-            if (length <= 0 || changed) state.writing = true;
-            if (length > 0 && !changed && !queued.contains(path)) {
+            sizes.put(path,Long.valueOf(length));
+            modified.put(path,Long.valueOf(stamp));
+            if (capture.ready() && !changed && !queued.contains(path)) {
                 seen.add(path);
                 queued.add(path);
                 if (outstanding == 0) { estimate.reset(); busyIndex = 1; busyTotal = 0; percent = 0; }
@@ -489,6 +508,11 @@ public class WatchService extends Service {
             if (!isPending(file) || browsePause.interrupted(pauseGeneration)) continue;
             final long generation = quiet.readyGeneration(SystemClock.elapsedRealtime());
             if (generation < 0) continue;
+            if (!CaptureFileState.complete(file)) {
+                synchronized (wakeGuard) { queued.remove(file.getAbsolutePath()); }
+                trace("DEFER before processing "+file.getAbsolutePath());
+                break;
+            }
             if (!browsePause.startAttempt(pauseGeneration)) continue;
             boolean clearDiagnostic = false;
             try {
@@ -570,7 +594,7 @@ public class WatchService extends Service {
                 trace("FAIL Photo processing worker stopped unexpectedly");
                 info = "Photo processing stopped unexpectedly.";
                 stop = true;
-                h.removeCallbacks(poll);
+                stopScanner();
                 stopSelf();
             }
             queue.clear();
@@ -579,8 +603,8 @@ public class WatchService extends Service {
             outstanding = 0;
             if (active == null || active == this) busy = false;
             releaseIfIdle();
+            if (journal != null) journal.close();
         }
-        if (journal != null) journal.close();
     }
 
     private void waitForCaptureQuiet(File file, long pauseGeneration) throws InterruptedException {
@@ -622,7 +646,10 @@ public class WatchService extends Service {
 
     private Pipeline.Progress watchProgress(final File file, final String details, final long generation,
             final long pauseGeneration) {
-        return new Pipeline.ProfileProgress() {
+        return new WorkerClient.LifecycleProgress() {
+            public void onWorkerExit(int pid,long bytes) {
+                if (watchLog!=null) trace("WORKER EXIT "+details+" pid="+pid+" worker_native_bytes="+bytes);
+            }
             public void onProfile(String summary) {
                 if (watchLog != null) trace("PROFILE " + details + " " + summary);
             }
@@ -745,13 +772,13 @@ public class WatchService extends Service {
     @Override public void onDestroy() {
         trace("WATCH STOP requested pending=" + pendingCount);
         stop = true;
-        running = false;
-        storageBlocked = false;
+        stopScanner();
         h.removeCallbacks(finishPause);
-        if (active == this) active = null;
-        recoveryBlocked = false;
-        h.removeCallbacks(poll);
         synchronized (wakeGuard) {
+            running = false;
+            storageBlocked = false;
+            if (active == this) active = null;
+            recoveryBlocked = false;
             sizes.clear();
             if (worker == null) {
                 outstanding = 0;

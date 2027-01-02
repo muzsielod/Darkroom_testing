@@ -457,7 +457,7 @@ public class MainActivity extends Activity {
                     pauseDevelopment();
                 } else showHome();
                 break;
-            case SETTINGS: Prefs.save(this, settings); showMenu(); break;
+            case SETTINGS: if (saveSettingsOrWarn()) showMenu(); break;
             case WATCH: pauseDevelopment(); break;
             case BROWSE:
                 if (!dir.equals(root) && dir.getParentFile() != null) { dir = dir.getParentFile(); showBrowse(0); }
@@ -538,11 +538,31 @@ public class MainActivity extends Activity {
         });
     }
 
+    private boolean saveSettingsOrWarn() {
+        try {
+            Prefs.save(this,settings);
+            return true;
+        } catch (IllegalStateException failure) {
+            new FrameDialog.Builder(this).setTitle("Setting not saved")
+                .setMessage(failure.getMessage()+". Try again before leaving Settings.")
+                .setPositiveButton("OK",null).show();
+            return false;
+        }
+    }
+
     private void bindOutputOptions() {
         CheckBox cb = (CheckBox) findViewById(R.id.fullres);
         cb.setChecked(Prefs.fullRes(this));
         cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            public void onCheckedChanged(CompoundButton c, boolean v) { Prefs.setFullRes(MainActivity.this, v); }
+            public void onCheckedChanged(CompoundButton c, boolean v) {
+                try { Prefs.setFullRes(MainActivity.this,v); }
+                catch (IllegalStateException failure) {
+                    c.setOnCheckedChangeListener(null);
+                    c.setChecked(!v);
+                    c.setOnCheckedChangeListener(this);
+                    Toast.makeText(MainActivity.this,failure.getMessage(),Toast.LENGTH_LONG).show();
+                }
+            }
         });
         CheckBox dateImprint = (CheckBox) findViewById(R.id.date_imprint);
         dateImprint.setChecked(Prefs.dateImprint(this));
@@ -733,7 +753,7 @@ public class MainActivity extends Activity {
     }
 
     private void minimizeForShutter() {
-        if (screen == SETTINGS) Prefs.save(this, settings);
+        if (screen == SETTINGS && !saveSettingsOrWarn()) return;
         if (screen == MENU && !pausing && (WatchService.running || WatchService.starting))
             showWatch();
         moveTaskToBack(true);

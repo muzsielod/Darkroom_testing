@@ -54,6 +54,15 @@ public class DevelopQueue extends Thread {
         }
     }
 
+    private String memory() {
+        Runtime rt=Runtime.getRuntime();
+        android.app.ActivityManager am=(android.app.ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo info=new android.app.ActivityManager.MemoryInfo();
+        am.getMemoryInfo(info);
+        return "java_bytes="+(rt.totalMemory()-rt.freeMemory())+" native_bytes="
+            +android.os.Debug.getNativeHeapAllocatedSize()+" available_bytes="+info.availMem+" low="+info.lowMemory;
+    }
+
     private String recordFailure(String message) {
         try {
             trace("FAIL " + message);
@@ -64,7 +73,7 @@ public class DevelopQueue extends Thread {
     }
 
     private void startDiagnosticLog(int photoCount) {
-        if (!Prefs.diagnosticLogging(context)) return;
+        if (!Prefs.diagnosticLogging(context) && photoCount<10) return;
         try {
             diagnosticLog = new DiagnosticLog(new File(Environment.getExternalStorageDirectory(), "Darkroom/LOGS"));
         } catch (IOException e) {
@@ -72,6 +81,7 @@ public class DevelopQueue extends Thread {
         } catch (SecurityException e) {
             throw new LogFailure(e);
         }
+        trace("BATCH BASELINE "+memory());
         trace("MANUAL START photos=" + photoCount + " film=" + stock.id
             + " resolution=" + (Prefs.fullRes(context) ? "full" : "half")
             + " imprint=" + Prefs.dateImprint(context) + " wake=partial-enabled");
@@ -175,13 +185,18 @@ public class DevelopQueue extends Thread {
                                 if (cancelled || capture.interrupted(generation)) {
                                     throw new InterruptedException("Processing paused");
                                 }
+                                trace("BEFORE item="+(idx+1)+" "+memory());
+                                if (!CaptureFileState.complete(f)) throw new IOException("Incomplete JPEG: "+f.getName());
                                 trace("FINE_TRACE checking memory");
                                 MemoryGuard.check(context, f);
                                 File output = Pipeline.unusedOutputFor(f);
                                 trace("OUTPUT " + output.getAbsolutePath());
                                 trace("FINE_TRACE starting development worker");
                                 WorkerClient.process(context, f, output, scratchDir, stock, settings,
-                                    new Pipeline.ProfileProgress() {
+                                    new WorkerClient.LifecycleProgress() {
+                                    public void onWorkerExit(int pid,long bytes) {
+                                        trace("WORKER EXIT item="+(idx+1)+" pid="+pid+" worker_native_bytes="+bytes);
+                                    }
                                     public void onProfile(String summary) {
                                         trace("PROFILE item=" + (idx + 1) + " " + summary);
                                     }
@@ -198,6 +213,7 @@ public class DevelopQueue extends Thread {
                                     }
                                     public boolean isCancelled() { return cancelled || capture.interrupted(generation); }
                                 });
+                                trace("AFTER item="+(idx+1)+" "+memory());
                                 WatchService.manualPhotoCompleted(context, f);
                                 estimate.completed(SystemClock.elapsedRealtime()-started);
                                 trace("SUCCESS input=" + f.getAbsolutePath() + " output=" + output.getAbsolutePath()
@@ -252,6 +268,7 @@ public class DevelopQueue extends Thread {
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         }
         try {
+            trace("BATCH FINAL "+memory());
             trace("MANUAL END cancelled=" + cancelled + " failures=" + failures
                 + (lastError.length() > 0 ? " last_error=" + lastError : ""));
         } catch (LogFailure e) {
