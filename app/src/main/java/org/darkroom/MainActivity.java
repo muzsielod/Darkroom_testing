@@ -937,6 +937,7 @@ public class MainActivity extends Activity {
         if (WatchService.busy) return "Developing...   " + WatchService.percent + "%";
         if (WatchService.lastError.length() > 0) return "Check Develop for errors";
         if (WatchService.storageBlocked) return "Waiting for storage";
+        if ("Scanning camera storage...".equals(WatchService.status)) return "Scanning camera storage...";
         if (WatchService.pendingCount > 0) return "Pending   " + WatchService.pendingCount;
         return "Watching   /   " + WatchService.done + " developed";
     }

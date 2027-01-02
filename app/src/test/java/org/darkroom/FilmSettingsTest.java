@@ -297,8 +297,15 @@ public class FilmSettingsTest {
                             pending.put((String) args[0], (Integer) args[1]);
                             return proxy;
                         }
+                        if ("remove".equals(method.getName())) {
+                            pending.put((String) args[0], null);
+                            return proxy;
+                        }
                         if ("commit".equals(method.getName())) {
-                            data.putAll(pending);
+                            for (Map.Entry<String,Integer> change : pending.entrySet()) {
+                                if (change.getValue() == null) data.remove(change.getKey());
+                                else data.put(change.getKey(),change.getValue());
+                            }
                             pending.clear();
                             if (shouldFail[0]) { shouldFail[0]=false; return false; }
                             return true;
